@@ -123,9 +123,37 @@ struct PreviewFilterTests {
         #expect(result == .invalidFilter([.emptyGroup("AND")]))
     }
 
-    @Test func missingDatabaseIsAFailureNotZeroMatches() {
+    @Test func missingLibraryIsAFailureNotZeroMatches() {
         let result = PhotosLibraryReader.previewFilter("/nonexistent/lib.photoslibrary", .has("dog"))
-        #expect(result == .failure("can't open database"))
+        #expect(result == .failure(.libraryNotFound))
+    }
+
+    @Test func libraryFolderWithoutDatabaseIsUnreadable() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoTaggerTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let result = PhotosLibraryReader.previewFilter(dir.path, .has("dog"))
+        #expect(result == .failure(.databaseUnreadable))
+    }
+
+    @Test func unfamiliarDatabaseLayoutIsReported() throws {
+        let lib = try FixtureLibrary.make()
+        defer { lib.remove() }
+        // Replace the database with one that has none of the expected tables.
+        let dbPath = lib.path + "/database/Photos.sqlite"
+        try FileManager.default.removeItem(atPath: dbPath)
+        var db: OpaquePointer?
+        #expect(sqlite3_open(dbPath, &db) == SQLITE_OK)
+        sqlite3_exec(db, "CREATE TABLE Other (x INTEGER);", nil, nil, nil)
+        sqlite3_close(db)
+        let result = PhotosLibraryReader.previewFilter(lib.path, .has("dog"))
+        #expect(result == .failure(.unrecognizedLayout))
+    }
+
+    @Test func everyFailureHasAUserFacingMessage() {
+        let all: [FilterFailure] = [.libraryNotFound, .databaseUnreadable, .unrecognizedLayout, .queryFailed("photos")]
+        #expect(all.allSatisfy { !$0.message.isEmpty })
     }
 
     @Test func hasCountEqualsTheLibraryKeywordCount() throws {

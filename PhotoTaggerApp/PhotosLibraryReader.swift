@@ -35,6 +35,26 @@ nonisolated enum PhotosLibraryReader {
         return out
     }
 
+    /// Like `rows`, but returns nil when the statement can't be prepared or stepping fails,
+    /// so callers can tell a failed query from one that legitimately returned no rows.
+    static func checkedRows(_ db: OpaquePointer, _ sql: String) -> [[String]]? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        var out: [[String]] = []
+        let n = sqlite3_column_count(stmt)
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            var r: [String] = []
+            for c in 0..<n {
+                if let t = sqlite3_column_text(stmt, c) { r.append(String(cString: t)) } else { r.append("") }
+            }
+            out.append(r)
+            rc = sqlite3_step(stmt)
+        }
+        return rc == SQLITE_DONE ? out : nil
+    }
+
     /// Finds the asset↔keyword join table (its name differs between macOS versions).
     static func joinInfo(_ db: OpaquePointer) -> (table: String, assetCol: String, kwCol: String)? {
         let tables = rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Z!_%KEYWORDS' ESCAPE '!'")
@@ -55,7 +75,7 @@ nonisolated enum PhotosLibraryReader {
 
         var counts: [String: Int] = [:]
         let countSQL = """
-        SELECT k.ZTITLE, COUNT(a.Z_PK) FROM ZKEYWORD k
+        SELECT k.ZTITLE, COUNT(DISTINCT a.Z_PK) FROM ZKEYWORD k
         LEFT JOIN \(j.table) j ON j.\(j.kwCol) = k.Z_PK
         LEFT JOIN ZADDITIONALASSETATTRIBUTES aa ON aa.Z_PK = j.\(j.assetCol)
         LEFT JOIN ZASSET a ON a.Z_PK = aa.ZASSET AND a.ZTRASHEDSTATE = 0
@@ -80,6 +100,46 @@ nonisolated enum PhotosLibraryReader {
         for r in rows(db, onlySQL) where r.count == 2 { onlyCounts[r[0]] = Int(r[1]) ?? 0 }
 
         return (LibrarySnapshot(counts: counts, onlyCounts: onlyCounts), "")
+    }
+
+    /// Evaluates a smart filter over every non-trashed photo (including untagged ones).
+    /// Read-only. Returns `.invalidFilter` or `.failure` instead of a preview when it can't run,
+    /// so a real zero-match result (`.success` with `matchCount == 0`) is unambiguous.
+    static func previewFilter(_ lib: String, _ filter: FilterExpression, sampleLimit: Int = 12) -> FilterPreviewResult {
+        let issues = filter.validate()
+        guard issues.isEmpty else { return .invalidFilter(issues) }
+        // A missing library folder is a different problem from one we can't open (permissions, lock).
+        guard FileManager.default.fileExists(atPath: lib) else { return .failure(.libraryNotFound) }
+        guard let db = openDB(lib) else { return .failure(.databaseUnreadable) }
+        defer { sqlite3_close(db) }
+        guard let j = joinInfo(db) else { return .failure(.unrecognizedLayout) }
+
+        // Every live asset, oldest first (Z_PK breaks ties), so untagged photos are part of the universe.
+        guard let assets = checkedRows(db, "SELECT Z_PK, ZUUID FROM ZASSET WHERE ZTRASHEDSTATE = 0 ORDER BY ZDATECREATED, Z_PK") else {
+            return .failure(.queryFailed("photos"))
+        }
+        var keywordsByAsset: [String: Set<String>] = [:]
+        let kwSQL = """
+        SELECT a.Z_PK, k.ZTITLE FROM ZASSET a
+        JOIN ZADDITIONALASSETATTRIBUTES aa ON aa.ZASSET = a.Z_PK
+        JOIN \(j.table) j ON j.\(j.assetCol) = aa.Z_PK
+        JOIN ZKEYWORD k ON k.Z_PK = j.\(j.kwCol)
+        WHERE a.ZTRASHEDSTATE = 0
+        """
+        guard let kwRows = checkedRows(db, kwSQL) else { return .failure(.queryFailed("keywords")) }
+        for r in kwRows where r.count == 2 && !r[1].isEmpty {
+            keywordsByAsset[r[0], default: []].insert(r[1])
+        }
+
+        var matched = 0
+        var samples: [String] = []
+        for a in assets where a.count == 2 {
+            if filter.matches(keywordsByAsset[a[0]] ?? []) {
+                matched += 1
+                if samples.count < sampleLimit, !a[1].isEmpty { samples.append(a[1]) }
+            }
+        }
+        return .success(FilterPreview(matchCount: matched, totalCount: assets.count, sampleIDs: samples))
     }
 
     static func onlyKeywordUUIDs(_ lib: String, _ kw: String) -> [String] {

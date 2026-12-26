@@ -18,7 +18,7 @@ import Foundation
 // - A single-child group is valid and equals its child.
 // Filters only describe a query; nothing here reads or writes Photos.
 
-indirect enum FilterExpression: Equatable, Codable, Sendable {
+nonisolated indirect enum FilterExpression: Equatable, Codable, Sendable {
     case has(String)
     case and([FilterExpression])
     case or([FilterExpression])
@@ -64,7 +64,7 @@ indirect enum FilterExpression: Equatable, Codable, Sendable {
             if depth > FilterExpression.maxDepth { add(.tooDeep); return }
             switch e {
             case .has(let k):
-                if k.trimmingCharacters(in: .whitespaces).isEmpty { add(.blankKeyword) }
+                if k.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { add(.blankKeyword) }
             case .and(let c):
                 if c.isEmpty { add(.emptyGroup("AND")) }
                 c.forEach { walk($0, depth: depth + 1) }
@@ -104,8 +104,38 @@ indirect enum FilterExpression: Equatable, Codable, Sendable {
 // MARK: - Preview result ---------------------------------------------------------
 
 /// Result of running a filter against the library. Read-only; safe to show before any action.
-struct FilterPreview: Equatable, Sendable {
+nonisolated struct FilterPreview: Equatable, Sendable {
     var matchCount: Int
     var totalCount: Int
     var sampleIDs: [String]       // Photos item UUIDs, oldest first, capped
+}
+
+/// Outcome of a preview. A zero-match preview is `.success` with `matchCount == 0`;
+/// it is never conflated with the two failure cases.
+nonisolated enum FilterPreviewResult: Equatable, Sendable {
+    case success(FilterPreview)
+    case invalidFilter([FilterExpression.Issue])
+    case failure(FilterFailure)   // library/database problem
+}
+
+/// Why a preview couldn't run, so the UI can offer the right guidance for each cause.
+nonisolated enum FilterFailure: Equatable, Sendable {
+    /// The library folder itself doesn't exist (wrong path in settings, drive not mounted).
+    case libraryNotFound
+    /// The library exists but its database can't be opened (commonly a missing Full Disk Access
+    /// permission, or the file is locked or damaged).
+    case databaseUnreadable
+    /// The database opened but its tables aren't the layout this reader understands.
+    case unrecognizedLayout
+    /// A query failed part-way; the associated value names what was being read.
+    case queryFailed(String)
+
+    var message: String {
+        switch self {
+        case .libraryNotFound: return "The Photos library wasn't found. Check the library path."
+        case .databaseUnreadable: return "The Photos database can't be opened. Grant Full Disk Access to Photo Tagger, or check the library isn't locked."
+        case .unrecognizedLayout: return "This Photos library uses a database layout Photo Tagger doesn't recognize."
+        case .queryFailed(let what): return "Couldn't read \(what) from the Photos library."
+        }
+    }
 }

@@ -5,7 +5,7 @@ import Foundation
 // Permanent version of the throwaway checks used during Phase 3 QA.
 // Contract under test: the header comment of SmartFilter.swift.
 
-private typealias F = FilterExpression
+typealias F = FilterExpression
 
 /// Every subset of a small keyword universe, so truth tables are exhaustive.
 private let keywordSets: [Set<String>] = {
