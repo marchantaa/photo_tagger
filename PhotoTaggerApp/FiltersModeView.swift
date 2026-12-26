@@ -1,23 +1,268 @@
 import SwiftUI
 
-// MARK: - Filters mode (placeholder) ------------------------------------------
-// Replaced in UI plan Steps 2-4 by the filter builder, preview and saved filters.
-// Design reference: FilterMockup.swift previews.
-
 struct FiltersModeView: View {
+    @EnvironmentObject private var model: TaggerModel
+    @State private var draft = FilterDraft()
+    @State private var preview: FilterPreviewResult?
+    @State private var isLoading = false
+
+    private var filter: FilterExpression { draft.expression }
+
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 36))
-                .foregroundStyle(.secondary)
-            Text("Filters").font(.title2.bold())
-            Text("The filter builder is coming next. Previewing filters never modifies your Photos library.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+        HStack(alignment: .top, spacing: 16) {
+            editor
+                .frame(minWidth: 320, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
+
+            Divider()
+
+            previewPane
+                .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
+        .padding(16)
+        .onChange(of: draft) { preview = nil }
+    }
+
+    private var editor: some View {
+        let issues = draft.issues()
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Filter").font(.title2.bold())
+
+            ScrollView {
+                FilterGroupCard(
+                    draft: $draft,
+                    group: draft.root,
+                    isRoot: true,
+                    issues: issues,
+                    keywords: model.allKeywords
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(filter.summary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                if !issues.isEmpty {
+                    Label("Fix the highlighted rows to preview.", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    Task { await runPreview() }
+                } label: {
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Preview", systemImage: "magnifyingglass")
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(isLoading || !issues.isEmpty)
+            }
+        }
+    }
+
+    private var previewPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Preview").font(.title2.bold())
+
+            if isLoading {
+                ProgressView("Checking the Photos library…")
+            } else if let preview {
+                previewContent(preview)
+            } else {
+                ContentUnavailableView(
+                    "Ready to preview",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Choose a keyword for each condition, then select Preview.")
+                )
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func previewContent(_ result: FilterPreviewResult) -> some View {
+        switch result {
+        case .success(let value):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(value.matchCount.formatted()) of \(value.totalCount.formatted()) photos match")
+                    .font(.title3.weight(.semibold))
+                Text(filter.summary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                if value.matchCount > 0 {
+                    Text("Sample IDs: \(value.sampleIDs.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label("No photos match this filter.", systemImage: "info.circle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .invalidFilter(let issues):
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
+                    Label(issue.message, systemImage: "exclamationmark.triangle")
+                }
+            }
+            .foregroundStyle(.orange)
+        case .failure(let failure):
+            Label(failure.message, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @MainActor
+    private func runPreview() async {
+        isLoading = true
+        defer { isLoading = false }
+
+        let libraryPath = model.libraryPath
+        let expression = filter
+        preview = await Task.detached(priority: .userInitiated) {
+            PhotosLibraryReader.previewFilter(libraryPath, expression)
+        }.value
+    }
+}
+
+// MARK: - Builder views ---------------------------------------------------------
+
+/// One group of conditions with its operator. Groups nest by rendering child cards recursively.
+private struct FilterGroupCard: View {
+    @Binding var draft: FilterDraft
+    let group: FilterDraft.Group
+    let isRoot: Bool
+    let issues: [UUID: [FilterExpression.Issue]]
+    let keywords: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Group operator", selection: operatorBinding) {
+                    ForEach(FilterDraft.GroupOperator.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+
+                Spacer()
+
+                if !isRoot {
+                    Button {
+                        draft.remove(group.id)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove group")
+                }
+            }
+
+            ForEach(group.children) { child in
+                switch child {
+                case .condition(let condition):
+                    FilterConditionRow(
+                        draft: $draft,
+                        condition: condition,
+                        issues: issues[condition.id] ?? [],
+                        keywords: keywords
+                    )
+                case .group(let inner):
+                    FilterGroupCard(draft: $draft, group: inner, isRoot: false, issues: issues, keywords: keywords)
+                }
+            }
+
+            if let problems = issues[group.id] {
+                ForEach(problems, id: \.message) { problem in
+                    Label(problem.message, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button { draft.addCondition(to: group.id) } label: { Label("Condition", systemImage: "plus") }
+                Button { draft.addGroup(to: group.id) } label: { Label("Group", systemImage: "plus.square.on.square") }
+            }
+            .buttonStyle(.borderless)
+            .font(.callout)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(isRoot ? 0.25 : 0.5), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(issues[group.id] == nil ? .clear : Color.orange))
+    }
+
+    private var operatorBinding: Binding<FilterDraft.GroupOperator> {
+        Binding(
+            get: { group.op },
+            set: { newValue in draft.updateGroup(group.id) { $0.op = newValue } }
+        )
+    }
+}
+
+/// One "Has / Doesn't have <keyword>" row. A row with a problem gets an orange outline.
+private struct FilterConditionRow: View {
+    @Binding var draft: FilterDraft
+    let condition: FilterDraft.Condition
+    let issues: [FilterExpression.Issue]
+    let keywords: [String]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Picker("Condition", selection: matchBinding) {
+                ForEach(FilterDraft.Match.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+
+            Picker("Keyword", selection: keywordBinding) {
+                Text("Choose keyword…").tag(String?.none)
+                ForEach(keywords, id: \.self) { Text($0).tag(Optional($0)) }
+            }
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+
+            Button {
+                draft.wrap(condition.id)
+            } label: {
+                Image(systemName: "parentheses")
+            }
+            .buttonStyle(.plain)
+            .help("Put this condition in its own group")
+            .accessibilityLabel("Group this condition")
+
+            Button {
+                draft.remove(condition.id)
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove condition")
+        }
+        .padding(8)
+        .background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(issues.isEmpty ? .clear : Color.orange))
+    }
+
+    private var matchBinding: Binding<FilterDraft.Match> {
+        Binding(
+            get: { condition.match },
+            set: { newValue in draft.updateCondition(condition.id) { $0.match = newValue } }
+        )
+    }
+
+    private var keywordBinding: Binding<String?> {
+        Binding(
+            get: { condition.keyword },
+            set: { newValue in draft.updateCondition(condition.id) { $0.keyword = newValue } }
+        )
     }
 }
