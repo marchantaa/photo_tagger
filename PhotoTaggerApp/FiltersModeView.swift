@@ -2,8 +2,9 @@ import SwiftUI
 
 struct FiltersModeView: View {
     @EnvironmentObject private var model: TaggerModel
-    @State private var draft = FilterDraft()
-    @State private var preview: FilterPreviewResult?
+    // Owned by ContentView so the draft and preview survive switching to Tag and back.
+    @Binding var draft: FilterDraft
+    @Binding var preview: FilterPreviewResult?
     @State private var isLoading = false
 
     private var filter: FilterExpression { draft.expression }

@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-26 — UI plan Step 2: FilterDraft and builder
+
+- Added `FilterDraft` (four group operators all/any/none/notAll, conditions has/missing, stable node ids, add/remove/wrap/update helpers) and `FilterDraft.issues()` for per-node validation. Expressions with no direct draft shape (e.g. `.not(.not(x))`, a bare top-level condition) load through a documented fallback that keeps their meaning but not their exact shape.
+- Rebuilt `FiltersModeView` as nested group cards and condition rows with orange outlines on offending rows, a live summary, and Preview disabled while invalid.
+- The draft and preview now live in `ContentView`, so they survive switching to Tag and back.
+- Added `FilterDraftTests` (conversion round-trips, fallback equivalence, validation parity with `validate()`, editing). Full suite: 112 tests pass.
+- Not done: runtime walkthrough of the builder, and the focus-restore, ⌘1/⌘2 and Keep-on-top QA items. The nav buttons already carry `accessibilityLabel(item.title)` in code, so QA finding 2 needs re-checking at runtime rather than a code change.
+
 ## 2026-12-26 — QA notes: UI plan Step 1 runtime walkthrough
 
 Method: Debug build launched from DerivedData (pid 39958), real Photos library, driven with macOS Accessibility (System Events), real mouse events (a small CGEvent helper) and screenshots. Test subject: one BYU football photo with no keywords. The panel was moved left to uncover Photos and put back at its original position. Keep on top was switched on for the on-top check and restored to off (the stored setting on this machine). The clipboard text was restored. No code was changed.

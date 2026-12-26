@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: - Root view -----------------------------------------------------------
 // Hosts the section navigation. Everything that must survive a mode switch lives here:
-// the Photos poll loop, and the Tag panel's typed text.
+// the Photos poll loop, the Tag panel's typed text and the Filters draft.
 
 struct ContentView: View {
     @EnvironmentObject var model: TaggerModel
@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var compact = false
     @State private var tagFilter = ""
     @State private var newKeyword = ""
+    @State private var filterDraft = FilterDraft()
+    @State private var filterPreview: FilterPreviewResult?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +26,7 @@ struct ContentView: View {
 
             switch section {
             case .filters:
-                FiltersModeView()
+                FiltersModeView(draft: $filterDraft, preview: $filterPreview)
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
