@@ -2,6 +2,43 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-26 — QA notes: UI plan Step 1 runtime walkthrough
+
+Method: Debug build launched from DerivedData (pid 39958), real Photos library, driven with macOS Accessibility (System Events), real mouse events (a small CGEvent helper) and screenshots. Test subject: one BYU football photo with no keywords. The panel was moved left to uncover Photos and put back at its original position. Keep on top was switched on for the on-top check and restored to off (the stored setting on this machine). The clipboard text was restored. No code was changed.
+
+**Passed (observed)**
+- Navigation: six sections. Tag and Filters enabled; Intelligence, Review, Dashboard and Settings are dimmed and disabled (visually checked, tooltips "…: coming later"). Tag is the default on launch.
+- Section switching by click, and ⌘1 / ⌘2 when the panel is key. Filters switched in and Tag switched back; the Filter text "zq", the selection and the status line survived the round trip.
+- Selection: selecting one photo in Photos showed "1 selected", its thumbnail, "No keywords yet", and enabled the keyword buttons within a few seconds.
+- Click-to-tag: "Sports - Football" applied. Photos showed the keyword, the chip appeared, the count went 1,997 to 1,998, and the entry moved to the front of Recent.
+- Undo: removed the keyword (Photos showed none, count back to 1,997, Undo disabled). Repeated with a real click while Photos was frontmost.
+- Chip ✕ removal: removed the keyword in Photos, status "Removed … on 1 item(s)". The count lagged about 10 s, then settled at 1,997.
+- Recents: ordering updates on tagging. Undo and removal leave the entry in Recent.
+- S/M/L: 5, 4 and 3 columns respectively; M restored.
+- Right-click menu on a keyword button: "Work queue: photos with only "Sports - Football" (13)" and "Copy keyword name". Copy keyword name put the keyword on the clipboard.
+- Choose Library: the file picker opens (at Documents); cancelled, library unchanged.
+- Keep on top ON: the panel stays above Photos while Photos is the frontmost app.
+- Focus: with Photos frontmost, clicking a keyword, clicking Undo and focusing the Filter field all left Photos as the frontmost app, kept the Photos selection, and still tagged correctly. The panel becomes key (focus ring, typing works) without activating Photo Tagger.
+
+**Not performed**
+- Work-queue action itself. It creates or replaces an album in the real Photos library, so only the menu was inspected.
+- Selecting a library through Choose Library (cancelled).
+- Multi-photo selection (one photo used); photos that already had keywords; the Add button and new-keyword field.
+- Whether `pollLoop` keeps running during Filters mode. Only the displayed state surviving a switch was seen.
+- Whether the nav row's extra 36 pt hurts everyday use (a judgement call).
+
+**Findings**
+1. ⌘1/⌘2 do nothing unless the panel is key. With Photo Tagger frontmost but the panel not key, ⌘2 was ignored (typing also goes nowhere). After a real click in the Filter field they work. Matches the plan's caveat; decide whether shortcuts need a global or menu-bar route.
+2. The six nav buttons expose only the generic accessibility description "button"; the name is only in the tooltip. Add `accessibilityLabel`s (Step 7).
+3. The Filters placeholder is a blank dark area with no text. Consider a "Filters coming soon" label.
+4. Returning from Filters to Tag keeps the text but not the focus in the Filter field.
+5. Keep on top is off on this machine (`keepOnTop = 0`) although the code default is on, so the panel falls behind Photos until it is toggled. Expected, but confirm the setting was intentional.
+6. Counts in the grid can take up to about 10 s to update after a change (cosmetic).
+7. Earlier scripted reads of the accessibility tree were intermittently empty after mode switches (the 83-element Tag tree against 16 for Filters were seen at other times). Likely a scripting artifact for large trees; not reproduced visually.
+8. Two Debug instances were running at the start of QA, which made the first attempt drive the wrong window. Both had exited by the second session.
+
+Test photo left with no keywords (verified in Photos). Step 1 remains open for the not-performed items. Step 2 is not started.
+
 ## 2026-12-26 — UI upgrade: planning, design mockup, test target
 
 - Added `MD/UI_DEVELOPMENT_PLAN.md` (Filters mode inside the existing panel, macOS 27 minimum, Swift Testing, album creation as the only write step).
