@@ -26,7 +26,7 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 3 — Smart Filters
 
-**Status: Planned; next priority**
+**Status: In progress.** Done: typed `FilterExpression` (`SmartFilter.swift`) with documented empty-group, nesting, and validation rules; read-only `PhotosLibraryReader.previewFilter` returning a `FilterPreviewResult` (`.success` with match count and sample IDs, `.invalidFilter` with issues, or `.failure` with a typed `FilterFailure` reason, so zero matches is never confused with an error). Unverified: results against a real library and performance at 100k+ photos; run previews in a detached task. Remaining: filter builder UI, preview display with thumbnails, saved filters.
 
 - Define a typed filter expression supporting AND, OR, NOT, keyword presence, and keyword absence.
 - Specify empty-group and nested-group behavior before wiring the UI.
