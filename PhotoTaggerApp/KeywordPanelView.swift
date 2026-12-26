@@ -11,6 +11,7 @@ struct KeywordPanelView: View {
     @Binding var filter: String
     @Binding var newKeyword: String
     @AppStorage("buttonSize") private var sizeRaw = ButtonSize.medium.rawValue
+    @AppStorage(AppDelegate.keepOnTopKey) private var keepOnTop = true
 
     private var size: ButtonSize { ButtonSize(rawValue: sizeRaw) ?? .medium }
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: size.minWidth), spacing: 8)] }
@@ -140,6 +141,18 @@ struct KeywordPanelView: View {
             .help("Button size")
 
             Menu {
+                // Apply from the binding's setter: an `.onChange` inside a Menu may not run once the
+                // menu dismisses, which would save the preference without moving the panel.
+                Toggle("Keep on top", isOn: Binding(
+                    get: { keepOnTop },
+                    set: { newValue in
+                        keepOnTop = newValue
+                        Task { @MainActor in
+                            await Task.yield()    // let the menu finish closing first
+                            AppDelegate.applyKeepOnTop(newValue)
+                        }
+                    }))
+                Divider()
                 Button("Choose Library…") { model.chooseLibrary() }
                 Button("Reload keywords from library") { Task { await model.refreshLibrary() } }
                 Divider()
