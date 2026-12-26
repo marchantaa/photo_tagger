@@ -2,26 +2,27 @@
 
 ## Snapshot
 
-The current project is a macOS app with one application target and one shared `Photo Tagger` scheme. App behavior is implemented in `PhotoTaggerApp/PhotoTaggerApp.swift` (1,021 lines). There are no separate model, service, or view source files yet.
+The current project is a macOS app with one application target and one shared `Photo Tagger` scheme. The original 1,021-line source has been mechanically separated into five focused Swift files. This extraction preserved the existing behavior and built successfully.
 
 ## Components in the single source file
 
-| Lines | Area | Current responsibility |
-| --- | --- | --- |
-| 1–70 | Settings and fallback vocabulary | Library path, keyword grouping preferences, polling interval, and fallback keyword list. |
-| 72–117 | App and floating panel | `PhotoTaggerApp`, `AppDelegate`, and a non-activating floating `NSPanel`. |
-| 119–170 | Keyword grouping | Group prefixes, sections, and display labels. |
-| 172–705 | Model and integrations | `TaggerModel`, selection polling, tagging, undo, library reads, work queue creation, thumbnails, SQLite helpers, and AppleScript execution. |
-| 707–1009 | SwiftUI views | Main content, keyword grid, current-tag chips, flow layout, and keyword buttons. |
-| 1011–1021 | Setup notes | Manual project configuration and library behavior notes. |
+| File | Current responsibility |
+| --- | --- |
+| `PhotoTaggerApp/PhotoTaggerApp.swift` | `PhotoTaggerApp`, `AppDelegate`, floating panel setup, and setup notes. |
+| `PhotoTaggerApp/AppConfiguration.swift` | Library path, keyword grouping preferences, polling interval, and fallback keyword list. |
+| `PhotoTaggerApp/KeywordGrouping.swift` | Group prefixes, keyword sections, and display labels. |
+| `PhotoTaggerApp/TaggerModel.swift` | Domain structs, `TaggerModel`, selection polling, tagging, undo, work queue coordination, and thumbnail cache. |
+| `PhotoTaggerApp/PhotosLibraryReader.swift` | Read-only SQLite access for keyword counts and one-keyword-only work queue candidates. |
+| `PhotoTaggerApp/PhotosAutomation.swift` | AppleScript process execution, selection parsing, and Photos error mapping. The model uses it for selection, metadata writes, and queue album operations. |
+| `PhotoTaggerApp/ContentViews.swift` | Main content, keyword grid, current-tag chips, flow layout, and keyword buttons. |
 
 ## Data flow
 
-1. `TaggerModel.pollLoop()` reads the current Photos selection every second through `/usr/bin/osascript`.
+1. `TaggerModel.pollLoop()` asks `PhotosAutomation` to read the current Photos selection every second through `/usr/bin/osascript`.
 2. Selection records include Photos item IDs and each item's current keywords. The model derives per-keyword selection counts and loads up to eight thumbnails from library derivatives.
-3. Roughly every 30 polls, the model reads the chosen library's `database/Photos.sqlite` with SQLite read-only mode to build keyword counts and one-keyword-only counts.
-4. Clicking a keyword calculates the new keyword arrays, sends them to Photos through AppleScript, and saves previous arrays in an in-memory undo stack capped at 20 actions.
-5. A work queue queries one-keyword-only UUIDs from SQLite, creates/replaces a normal Photos album through AppleScript, adds items in batches, and opens the album in Photos.
+3. Roughly every 30 polls, `PhotosLibraryReader` reads the chosen library's `database/Photos.sqlite` with SQLite read-only mode to build keyword counts and one-keyword-only counts.
+4. Clicking a keyword calculates the new keyword arrays, asks `PhotosAutomation` to send them to Photos through AppleScript, and saves previous arrays in an in-memory undo stack capped at 20 actions.
+5. A work queue gets one-keyword-only UUIDs from `PhotosLibraryReader`, then asks `PhotosAutomation` to create/replace a normal Photos album, add items in batches, and open the album in Photos.
 6. SwiftUI observes the `ObservableObject` model and renders the selection, counts, keyword sections, and status.
 
 ## Implemented behavior
@@ -40,12 +41,13 @@ The current project is a macOS app with one application target and one shared `P
 - Undo history is in memory and applies to keyword changes; it does not survive relaunch.
 - Keyword writes and queue album operations are performed through AppleScript. SQLite access is read-only, but the app does change Photos metadata when the user tags photos and creates/replaces queue albums when asked.
 - There is no AI analysis, generated title/caption, review queue, durable processing state, or dashboard.
-- The file is tightly coupled: UI, state, SQL, AppleScript, and file access are mixed together. Refactoring should preserve behavior before adding features.
+- `PhotosAutomation` is a thin process-and-script boundary; it does not yet model operations as typed Photos commands or distinguish read and write interfaces.
+- Thumbnail derivative lookup still happens in `TaggerModel`. It can move behind a media resource reader if later work needs a more complete Photos access boundary.
 - The source setup note says App Sandbox must remain off. Revisit this deliberately when planning future Photos access and permissions; do not change it as part of a mechanical split.
 
 ## Build baseline
 
 - Scheme: `Photo Tagger` (shared)
 - Target: `Photo Tagger` (application)
-- Build result: successful on 2026-12-26 using Xcode's `BuildProject` command.
+- Build result: successful after the file and service split on 2026-12-26 using Xcode's `BuildProject` command.
 - Runtime behavior has not yet been verified in this development sequence.

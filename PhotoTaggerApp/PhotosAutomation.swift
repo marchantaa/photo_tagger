@@ -1,0 +1,100 @@
+import Foundation
+import Darwin
+
+// AppleScript process execution and selection record parsing for Photos.
+enum PhotosAutomation {
+    // MARK: AppleScript plumbing (runs /usr/bin/osascript off the main thread)
+
+    /// Runs an AppleScript. If Photos doesn't answer within `timeout` seconds the request is
+    /// cancelled and err = "TIMEOUT", so one slow answer can never freeze the app.
+    static func runOSA(_ source: String, timeout: Double = 6) async -> (String, String) {
+        await Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
+            p.standardInput = inPipe
+            p.standardOutput = outPipe
+            p.standardError = errPipe
+            do { try p.run() } catch { return ("", error.localizedDescription) }
+
+            // Use the plain Unix kill() rather than Process.terminate(), which can throw an
+            // Objective-C exception (a crash) if the process finishes at the same moment.
+            let pid = p.processIdentifier
+            let killer = DispatchWorkItem { _ = kill(pid, SIGTERM) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+
+            inPipe.fileHandleForWriting.write(Data(source.utf8))
+            try? inPipe.fileHandleForWriting.close()
+            let out = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let err = errPipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            killer.cancel()
+
+            if p.terminationReason == .uncaughtSignal { return ("", "TIMEOUT") }
+            return (String(decoding: out, as: UTF8.self),
+                    String(decoding: err, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        }.value
+    }
+
+    static func asQuote(_ s: String) -> String {
+        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    static func parseSelection(_ raw: String) -> [SelectedItem] {
+        var s = raw
+        while s.hasSuffix("\n") { s.removeLast() }
+        return s.split(separator: "\u{1E}").compactMap { rec in
+            let parts = rec.split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init)
+            guard let id = parts.first, !id.isEmpty else { return nil }
+            return SelectedItem(id: id, keywords: Array(parts.dropFirst()).filter { !$0.isEmpty })
+        }
+    }
+
+    static func friendlyError(_ err: String) -> String {
+        if err == "TIMEOUT" {
+            return "Photos isn't responding (it may be busy syncing or analyzing). Retrying…"
+        }
+        if err.contains("-1743") || err.localizedCaseInsensitiveContains("not authorized") {
+            return "Not allowed to control Photos. Turn it on in System Settings › Privacy & Security › Automation."
+        }
+        return "Photos error: " + err
+    }
+
+    /// Returns each selected item as: id <US> kw <US> kw ... <RS>
+    /// Handles the album-selection bug by re-pointing items at their library ID.
+    static let readSelectionScript = #"""
+    on idOf(mi)
+        try
+            tell application "Photos" to return id of mi
+        end try
+        try
+            set s to mi as text
+        on error errMsg
+            set s to errMsg
+        end try
+        set o to offset of "id \"" in s
+        if o is 0 then return ""
+        set r to text (o + 4) thru -1 of s
+        return text 1 thru ((offset of "\"" in r) - 1) of r
+    end idOf
+
+    set RS to character id 30
+    set US to character id 31
+    tell application "Photos" to set sel to selection
+    set out to ""
+    repeat with mi in sel
+        set theId to my idOf(contents of mi)
+        if theId is not "" then
+            tell application "Photos" to set kws to keywords of media item id theId
+            if kws is missing value then set kws to {}
+            set out to out & theId
+            repeat with k in kws
+                set out to out & US & (k as text)
+            end repeat
+            set out to out & RS
+        end if
+    end repeat
+    return out
+    """#
+}

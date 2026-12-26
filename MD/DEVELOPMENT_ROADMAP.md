@@ -13,14 +13,16 @@
 
 ## Phase 2 — Architecture
 
-**Status: Planned**
+**Status: Complete**
 
 - Extract app shell, domain/model, Photos access, library query, and views into focused Swift files.
 - Keep the existing floating panel and user workflows intact.
 - Clarify the boundary between read-only library inspection and user-approved Photos writes.
 - Update `CURRENT_ARCHITECTURE.md` as extractions land.
 
-**Exit criteria:** behavior remains equivalent and the project builds.
+Completed the extraction into app setup, configuration, keyword grouping, model, read-only library reader, Photos automation, and view files. The active scheme built successfully. The extraction preserved behavior and kept SQLite library reads separate from AppleScript Photos operations.
+
+**Exit criteria:** behavior remains equivalent, Photos access has explicit service boundaries, and the project builds. Met for this phase.
 
 ## Phase 3 — Smart Filters
 
