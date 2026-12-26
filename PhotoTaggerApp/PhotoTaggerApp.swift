@@ -36,18 +36,35 @@ final class FirstMouseHostingView: NSHostingView<AnyView> {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: NSPanel?
     private let model = TaggerModel()
 
+    /// UserDefaults key for the "Keep on top" setting (defaults to on).
+    nonisolated static let keepOnTopKey = "keepOnTop"
+
+    /// Switches the panel between floating (always on top) and a normal window level.
+    /// With @NSApplicationDelegateAdaptor, NSApp.delegate is SwiftUI's wrapper rather than this
+    /// class, so `NSApp.delegate as? AppDelegate` fails; keep our own reference instead.
+    private static weak var current: AppDelegate?
+
+    static func applyKeepOnTop(_ keepOnTop: Bool) {
+        guard let panel = current?.panel else { return }
+        panel.level = keepOnTop ? .floating : .normal
+        panel.isFloatingPanel = keepOnTop
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.current = self
         let p = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 900),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel],
             backing: .buffered, defer: false)
         p.title = "Photo Tagger"
-        p.level = .floating
-        p.isFloatingPanel = true
+        p.delegate = self
+        let keepOnTop = UserDefaults.standard.object(forKey: Self.keepOnTopKey) as? Bool ?? true
+        p.level = keepOnTop ? .floating : .normal
+        p.isFloatingPanel = keepOnTop
         p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = true      // only takes keyboard focus for the text fields
         p.collectionBehavior = [.fullScreenAuxiliary]
@@ -64,7 +81,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Don't quit just because "the last window closed": transient windows (e.g. the gear menu's
+    // glass window) can trip that check and silently quit the app when a menu item is clicked.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Closing the main panel itself still quits the app.
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === panel else { return }
+        NSApp.terminate(nil)
+    }
 }
 
 /*
