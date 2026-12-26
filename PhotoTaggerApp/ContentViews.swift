@@ -35,5 +35,10 @@ struct ContentView: View {
         .frame(minWidth: 600, minHeight: 400)
         .onGeometryChange(for: Bool.self) { $0.size.width < 860 } action: { compact = $0 }
         .task { await model.pollLoop() }
+        .task {
+            for await note in NotificationCenter.default.notifications(named: .showSection) {
+                if let target = note.object as? AppSection, target.isAvailable { section = target }
+            }
+        }
     }
 }

@@ -153,6 +153,7 @@ private struct FilterGroupCard: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+                .accessibilityLabel("Group operator")
 
                 Spacer()
 
@@ -223,6 +224,7 @@ private struct FilterConditionRow: View {
             }
             .labelsHidden()
             .fixedSize()
+            .accessibilityLabel("Condition type")
 
             Picker("Keyword", selection: keywordBinding) {
                 Text("Choose keyword…").tag(String?.none)
@@ -230,6 +232,7 @@ private struct FilterConditionRow: View {
             }
             .labelsHidden()
             .frame(maxWidth: .infinity)
+            .accessibilityLabel("Keyword")
 
             Button {
                 draft.wrap(condition.id)

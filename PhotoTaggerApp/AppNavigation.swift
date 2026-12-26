@@ -88,10 +88,31 @@ struct AppNavBar: View {
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-        if let key = item.shortcut {
-            base.keyboardShortcut(key, modifiers: .command)
-        } else {
-            base
+        // ⌘1/⌘2 live in the menu bar (`SectionCommands`), which works even when the
+        // non-activating panel isn't the key window.
+        base
+    }
+}
+
+// MARK: - Menu bar ------------------------------------------------------------
+
+extension Notification.Name {
+    /// Posted by the menu bar; `object` is the `AppSection` to show.
+    static let showSection = Notification.Name("PhotoTagger.showSection")
+}
+
+/// "Go" menu with ⌘1/⌘2. Menu shortcuts work whether or not the panel is the key window.
+struct SectionCommands: Commands {
+    var body: some Commands {
+        CommandMenu("Go") {
+            ForEach(AppSection.allCases.filter(\.isAvailable)) { item in
+                if let key = item.shortcut {
+                    Button(item.title) {
+                        NotificationCenter.default.post(name: .showSection, object: item)
+                    }
+                    .keyboardShortcut(key, modifiers: .command)
+                }
+            }
         }
     }
 }

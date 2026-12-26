@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-26 — Go menu, builder walkthrough, preview timing
+
+- Added a **Go** menu (Tag ⌘1, Filters ⌘2) in the menu bar. It posts a notification that `ContentView` handles, so the shortcuts work whether or not the non-activating panel is key (QA finding 1). The old per-button shortcuts were removed to avoid double handling. Verified: both menu items switch sections in the running app.
+- Builder walkthrough on the real library (Debug build): Filters opens from the menu; the empty condition shows an orange outline, the warning and a disabled Preview; choosing "AI Generated" clears all three and enables Preview; Preview shows "64 of 41,791 photos match". Not exercised: groups, none/not-all, removing and wrapping rows, the Tag round trip after editing.
+- Added accessibility labels to the three builder pickers (they were unlabelled "pop up button").
+- Step 5 timing (read-only, `previewFilter`, 41,791 assets, 3 runs each, steady): has 0.10 s, missing 0.10 s, and+missing 0.10 s, or of 5 keywords 0.115 s. No keyword-index cache is needed yet.
+- Observed: the summary line shows `has ""` for an empty condition. Cosmetic.
+- Tooling note: System Events lists every button in the panel as nameless, even those with explicit labels. Treat QA finding 2 as unconfirmed; verify with VoiceOver or the Accessibility Inspector.
+
 ## 2026-12-26 — UI plan Step 2: FilterDraft and builder
 
 - Added `FilterDraft` (four group operators all/any/none/notAll, conditions has/missing, stable node ids, add/remove/wrap/update helpers) and `FilterDraft.issues()` for per-node validation. Expressions with no direct draft shape (e.g. `.not(.not(x))`, a bare top-level condition) load through a documented fallback that keeps their meaning but not their exact shape.
