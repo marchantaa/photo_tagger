@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 // Read-only queries against the Photos library database.
-enum PhotosLibraryReader {
+nonisolated enum PhotosLibraryReader {
     // MARK: SQLite helpers (run off the main thread)
 
     static func openDB(_ lib: String) -> OpaquePointer? {

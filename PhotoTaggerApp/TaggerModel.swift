@@ -1,7 +1,6 @@
 import SwiftUI
 import AppKit
 import Combine
-import SQLite3
 
 // MARK: - Model ---------------------------------------------------------------
 

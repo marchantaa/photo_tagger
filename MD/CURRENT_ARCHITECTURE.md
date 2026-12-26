@@ -2,7 +2,7 @@
 
 ## Snapshot
 
-The current project is a macOS app with one application target and one shared `Photo Tagger` scheme. The original 1,021-line source has been mechanically separated into five focused Swift files. This extraction preserved the existing behavior and built successfully.
+The current project is a macOS app with one application target and one shared `Photo Tagger` scheme. The original 1,021-line source has been mechanically separated into focused Swift files. This extraction preserved the existing behavior and built successfully.
 
 ## Components in the single source file
 
