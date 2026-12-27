@@ -31,7 +31,7 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 **Step 8 candidates (not yet chosen):**
 
 - Run the manual accessibility walkthrough above and close Step 7.
-- ~~Add a dark-mode and Increase Contrast pass to the UI tests.~~ In progress (2026-12-27): `-uiAppearance dark`, `-uiContrast increased`, an appearance probe, and Dark/Increase Contrast UI tests with screenshots have been added. Waiting on the host build/test run and a human look at the screenshots.
+- ~~Add a dark-mode and Increase Contrast pass to the UI tests.~~ Done (2026-12-27): `-uiAppearance dark`, `-uiContrast increased`, `uiAppearanceProbe`, and Dark/Increase Contrast UI tests are in place, screenshots are opt-in via `PHOTOTAGGER_UI_SCREENSHOTS=1` to prevent `tearDown` stalls without Screen Recording permission, and `Photo TaggerUITests` passes on the host. Dark Mode warning contrast checked visually.
 - Show cached match counts and the "updated" time on saved-filter rows (left out of Step 4).
 - Add Favourites or folders to the saved-filters sidebar (left out of Step 4).
 - Open a saved filter's matches straight into a Tag-mode work queue.
