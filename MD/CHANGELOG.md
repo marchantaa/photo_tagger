@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-26 — UI plan Step 4: saved filters list
+
+- Added `SavedFilterLibrary` (`@Observable`, owned by `ContentView`), which sits on top of `SavedFilterStore`. Save As, Save, rename, duplicate and delete are each written to disk before the list changes. If a write fails, the list stays as it was and the error is shown. If the file exists but can't be read, saving is switched off for the session so the file isn't overwritten. A damaged file is moved aside by the store and the backup's name is shown. Only the app's own JSON is written; Photos is never touched. Names are trimmed, a blank name is rejected, and a name already in use (ignoring case) gets " 2", " 3" and so on.
+- Added `SavedFiltersSidebar` on the left of `FiltersModeView`. It has New, Save, Save As… and a "…" menu (Revert to Saved, Rename, Duplicate, Delete…), plus the same actions on each row's context menu. Each row shows the name (tooltip if truncated) and the summary. The unsaved-changes dot appears in the header and on the loaded row. Rows that use a keyword no longer in the library show an orange warning with the keyword names, and still load. Renaming and the delete and discard-changes confirmations happen inline rather than in sheets or alerts. The missing-keyword check is skipped until the library has been read.
+- Column minimum widths are now sidebar 170, editor 280 (was 320) and preview 180 (was 220).
+- Added `FilterExpression.keywords` / `missingKeywords(in:)` and `SavedFilterLibraryTests`.
+- Not done in this round: the Favourites/folders sidebar, icons, cached counts and the "updated" time from the Step 4 plan text.
+
 ## 2026-12-26 — Go menu, builder walkthrough, preview timing
 
 - Added a **Go** menu (Tag ⌘1, Filters ⌘2) in the menu bar. It posts a notification that `ContentView` handles, so the shortcuts work whether or not the non-activating panel is key (QA finding 1). The old per-button shortcuts were removed to avoid double handling. Verified: both menu items switch sections in the running app.

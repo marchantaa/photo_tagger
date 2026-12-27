@@ -5,6 +5,7 @@ struct FiltersModeView: View {
     // Owned by ContentView so the draft and preview survive switching to Tag and back.
     @Binding var draft: FilterDraft
     @Binding var preview: FilterPreviewResult?
+    let savedFilters: SavedFilterLibrary
     @State private var isLoading = false
     // The running preview and a generation token. Editing the draft bumps the generation, so
     // a preview that finishes for an older filter is discarded instead of overwriting the UI.
@@ -13,15 +14,26 @@ struct FiltersModeView: View {
 
     private var filter: FilterExpression { draft.expression }
 
+    /// Keywords for the missing-keyword warning. `nil` until the library has been read, so the
+    /// built-in fallback list never causes false warnings.
+    private var libraryKeywords: Set<String>? {
+        model.library == nil ? nil : Set(model.allKeywords)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
+            SavedFiltersSidebar(library: savedFilters, draft: $draft, libraryKeywords: libraryKeywords)
+                .frame(minWidth: 170, idealWidth: 200, maxWidth: 240, maxHeight: .infinity, alignment: .topLeading)
+
+            Divider()
+
             editor
-                .frame(minWidth: 320, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minWidth: 280, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
 
             Divider()
 
             previewPane
-                .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(16)
         .onChange(of: draft) { invalidatePreview() }

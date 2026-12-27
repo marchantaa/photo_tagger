@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var newKeyword = ""
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
+    @State private var savedFilters = SavedFilterLibrary.makeDefault()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +27,7 @@ struct ContentView: View {
 
             switch section {
             case .filters:
-                FiltersModeView(draft: $filterDraft, preview: $filterPreview)
+                FiltersModeView(draft: $filterDraft, preview: $filterPreview, savedFilters: savedFilters)
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
