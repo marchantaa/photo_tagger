@@ -12,6 +12,8 @@ struct SavedFiltersSidebar: View {
     @Binding var draft: FilterDraft
     /// The library's keywords, or `nil` while the library hasn't loaded (then nothing is flagged).
     let libraryKeywords: Set<String>?
+    /// Optional action to open a saved filter's matches straight into a Tag-mode work queue.
+    var onOpenQueue: ((SavedFilter) -> Void)? = nil
 
     @State private var renamingID: UUID?
     @State private var renameText = ""
@@ -99,6 +101,11 @@ struct SavedFiltersSidebar: View {
 
     @ViewBuilder
     private func rowActions(_ filter: SavedFilter) -> some View {
+        if let onOpenQueue {
+            Button("Open in Tag Queue") { onOpenQueue(filter) }
+                .disabled(!filter.expression.validate().isEmpty)
+            Divider()
+        }
         let isFav = filter.isFavorite ?? false
         Button(isFav ? "Remove from Favorites" : "Add to Favorites") {
             library.toggleFavorite(filter.id)

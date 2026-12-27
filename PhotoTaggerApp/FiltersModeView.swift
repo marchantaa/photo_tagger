@@ -6,6 +6,7 @@ struct FiltersModeView: View {
     @Binding var draft: FilterDraft
     @Binding var preview: FilterPreviewResult?
     let savedFilters: SavedFilterLibrary
+    var onSwitchToTag: (() -> Void)? = nil
     @State private var isLoading = false
     // The running preview and a generation token. Editing the draft bumps the generation, so
     // a preview that finishes for an older filter is discarded instead of overwriting the UI.
@@ -26,8 +27,15 @@ struct FiltersModeView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            SavedFiltersSidebar(library: savedFilters, draft: $draft, libraryKeywords: libraryKeywords)
-                .frame(minWidth: 170, idealWidth: 200, maxWidth: 240, maxHeight: .infinity, alignment: .topLeading)
+            SavedFiltersSidebar(
+                library: savedFilters,
+                draft: $draft,
+                libraryKeywords: libraryKeywords,
+                onOpenQueue: { filter in
+                    openQueue(named: filter.name, expression: filter.expression)
+                }
+            )
+            .frame(minWidth: 170, idealWidth: 200, maxWidth: 240, maxHeight: .infinity, alignment: .topLeading)
 
             Divider()
 
@@ -232,16 +240,27 @@ struct FiltersModeView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if value.matchCount > 0 {
-                    Button {
-                        albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
-                                                    matchCount: value.matchCount,
-                                                    expression: filter)
-                    } label: {
-                        Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
+                    HStack(spacing: 8) {
+                        Button {
+                            albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
+                                                        matchCount: value.matchCount,
+                                                        expression: filter)
+                        } label: {
+                            Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
+                        }
+                        .disabled(model.isCreatingAlbum)
+                        .accessibilityIdentifier("createAlbumButton")
+                        .help("Make a Photos album containing every matching photo. You confirm first.")
+
+                        Button {
+                            openQueue(named: suggestedAlbumName, expression: filter)
+                        } label: {
+                            Label("Open in Tag Queue", systemImage: "tag")
+                        }
+                        .disabled(model.isCreatingAlbum)
+                        .accessibilityIdentifier("openTagQueueButton")
+                        .help("Build or replace a “To Tag” Photos album with these matches, open it in Photos, and switch to Tag mode.")
                     }
-                    .disabled(model.isCreatingAlbum)
-                    .accessibilityIdentifier("createAlbumButton")
-                    .help("Make a Photos album containing every matching photo. You confirm first.")
                     photosNotRunningNote
                     sampleGrid(value)
                 } else {
@@ -337,6 +356,16 @@ struct FiltersModeView: View {
             }
             isLoading = false
             previewTask = nil
+        }
+    }
+
+    @MainActor
+    private func openQueue(named name: String, expression: FilterExpression) {
+        showAlbumStatus = true
+        Task {
+            if await model.openFilterWorkQueue(named: name, filter: expression) {
+                onSwitchToTag?()
+            }
         }
     }
 }

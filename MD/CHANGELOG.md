@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Step 8: Open saved filter matches in Tag-mode work queue
+
+- `TaggerModel.swift`: added `openFilterWorkQueue(named:filter:)` and `workQueueAlbumName(for:)` reusing `AlbumBuilder`, the `busy` lock, and the `uiTest` seam to build/replace a `"To Tag – <name>"` Photos album with every matching photo, reveal it in Photos, report counts/skipped IDs in `status`, and return `true` on success (zero matches leaves Photos untouched).
+- `SavedFiltersSidebar.swift`: added **"Open in Tag Queue"** to the row context menu and loaded-filter `…` menu (disabled when invalid).
+- `FiltersModeView.swift` & `ContentViews.swift`: added **"Open in Tag Queue"** beside **"Create Album in Photos…"** in the preview pane (when `matchCount > 0`) and switched straight to Tag mode when the queue opens.
+- `AlbumBuilderTests.swift`: added unit tests for `workQueueAlbumName(for:)` and `openFilterWorkQueue(named:filter:)`.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`. Phase 3 (Smart Filters, including all Step 8 items) is complete.
+
 ## 2026-12-27 — Step 8: Favorites and collapsible folders in saved-filters sidebar
 
 - `SavedFilter` (`SmartFilter.swift`): added optional `isFavorite: Bool?` and `folder: String?` fields so existing `SavedFilters.json` files decode cleanly.

@@ -30,7 +30,12 @@ struct ContentView: View {
 
             switch section {
             case .filters:
-                FiltersModeView(draft: $filterDraft, preview: $filterPreview, savedFilters: savedFilters)
+                FiltersModeView(
+                    draft: $filterDraft,
+                    preview: $filterPreview,
+                    savedFilters: savedFilters,
+                    onSwitchToTag: { section = .tag }
+                )
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)

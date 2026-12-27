@@ -377,6 +377,68 @@ final class TaggerModel: ObservableObject {
         }
     }
 
+    /// Creates (or replaces) a `"To Tag – <name>"` Photos album with every photo matching `filter`,
+    /// reveals it in Photos, and reports the result in `status`. Returns `true` when the queue
+    /// album was built and opened so callers can switch straight to Tag mode.
+    @discardableResult
+    func openFilterWorkQueue(named rawName: String, filter: FilterExpression) async -> Bool {
+        let baseName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !baseName.isEmpty, !isCreatingAlbum else { return false }
+        let name = Self.workQueueAlbumName(for: baseName)
+        isCreatingAlbum = true
+        defer { isCreatingAlbum = false }
+
+        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        busy = true
+        defer { busy = false }
+
+        status = "Building work queue “\(name)”…"
+        let path = libraryPath
+        let fresh: FilterMatchResult
+        if let uiTest {
+            fresh = uiTest.matches(filter, keepAtMost: .max)
+        } else {
+            fresh = await Task.detached { PhotosLibraryReader.matchingUUIDs(path, filter) }.value
+        }
+        let matches: FilterMatches
+        switch fresh {
+        case .success(let m): matches = m
+        case .invalidFilter(let issues):
+            status = issues.first?.message ?? "This filter can't run."
+            return false
+        case .failure(let failure):
+            status = failure.message
+            return false
+        }
+        guard !matches.uuids.isEmpty else {
+            status = matches.matchCount == 0
+                ? "No photos match “\(baseName)”. Nothing to queue."
+                : "None of the \(matches.matchCount.formatted()) matching photos has a Photos ID. Nothing to queue."
+            return false
+        }
+
+        status = AlbumStatus.progressMessage(name: name, added: 0, total: matches.uuids.count)
+        if uiTest != nil { uiTestLaunchedPhotos = true }
+        let result = await albums.build(name: name, uuids: matches.uuids) { added, total in
+            await MainActor.run { self.status = AlbumStatus.progressMessage(name: name, added: added, total: total) }
+        }
+        switch result {
+        case .failure(let failure):
+            status = failure.message
+            return false
+        case .success(let r):
+            await albums.reveal(name)
+            let skipped = matches.withoutID > 0 ? " (\(matches.withoutID) without a Photos ID skipped)" : ""
+            status = "Queue “\(name)” has \(r.added) item(s)\(skipped). Select them in Photos to tag."
+            return true
+        }
+    }
+
+    nonisolated static func workQueueAlbumName(for filterName: String) -> String {
+        let clean = filterName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "To Tag – \(clean)"
+    }
+
     // MARK: Albums from filters
 
     /// Whether an album with this name already exists, for the confirmation sheet's replace

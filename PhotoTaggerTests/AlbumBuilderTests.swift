@@ -130,4 +130,28 @@ struct AlbumStatusTests {
     @Test func progressNamesTheAlbumAndCounts() {
         #expect(AlbumStatus.progressMessage(name: "Dogs", added: 2, total: 5) == "Creating “Dogs”… 2 of 5")
     }
+
+    @Test func workQueueAlbumNameTrimsAndPrefixes() {
+        #expect(TaggerModel.workQueueAlbumName(for: "  Football  ") == "To Tag – Football")
+    }
+
+    @MainActor
+    @Test func openFilterWorkQueueBuildsAndRevealsQueueAlbum() async {
+        let fake = FakeScripting()
+        let launch = UITestLaunch(arguments: ["-uiTesting", "YES"])
+        let model = TaggerModel(scripting: fake, launch: launch)
+
+        let opened = await model.openFilterWorkQueue(named: "Football", filter: .has("Sports - Football"))
+        #expect(opened)
+        #expect(model.status.contains("Queue “To Tag – Football” has 2 item(s)"))
+        #expect(fake.scripts.contains { $0.contains("make new album named \"To Tag – Football\"") })
+        #expect(fake.scripts.contains { $0.contains("reveal") || $0.contains("To Tag – Football") })
+
+        // Zero matches does not create an album.
+        let beforeCount = fake.scripts.count
+        let emptyOpened = await model.openFilterWorkQueue(named: "None", filter: .has("NoSuchKeyword"))
+        #expect(!emptyOpened)
+        #expect(model.status.contains("Nothing to queue"))
+        #expect(fake.scripts.count == beforeCount)
+    }
 }
