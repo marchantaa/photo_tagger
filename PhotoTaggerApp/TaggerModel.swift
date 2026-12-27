@@ -41,8 +41,17 @@ final class TaggerModel: ObservableObject {
         didSet { UserDefaults.standard.set(libraryPath, forKey: "libraryPath") }
     }
 
+    /// True while "Create Album in Photos…" runs, so the action can't be started twice.
+    @Published private(set) var isCreatingAlbum = false
+
     private var busy = false
     private let thumbnailLoader = ThumbnailLoader()
+    private let albums: AlbumBuilder
+
+    /// `scripting` is the album-writing seam; tests pass a recorder so nothing reaches Photos.
+    init(scripting: any PhotosScripting = LivePhotosScripting()) {
+        albums = AlbumBuilder(scripting: scripting)
+    }
 
     var allKeywords: [String] {
         let base = library.map { Array($0.counts.keys) } ?? fallbackKeywords
@@ -285,42 +294,75 @@ final class TaggerModel: ObservableObject {
             return
         }
         let name = "To Tag – \(kw) only"
-        let q = PhotosAutomation.asQuote(name)
+        let result = await albums.build(name: name, uuids: uuids) { added, total in
+            await MainActor.run { self.status = "Building “\(name)”… \(added) of \(total)" }
+        }
+        switch result {
+        case .failure(let failure):
+            status = failure.message
+        case .success(let r):
+            await albums.reveal(name)
+            status = "Album “\(name)” has \(r.added) item(s). Tag them, then right-click the tag again to rebuild it."
+        }
+    }
 
-        var src = """
-        tell application "Photos"
-            try
-                if exists album \(q) then delete album \(q)
-            end try
-            if not (exists album \(q)) then make new album named \(q)
-        end tell
-        return "ok"
-        """
-        var (_, err) = await PhotosAutomation.runOSA(src, timeout: 60)
-        if !err.isEmpty { status = PhotosAutomation.friendlyError(err); return }
+    // MARK: Albums from filters
 
-        // Add in chunks; if a chunk fails, add its items one by one
-        let ids = uuids.map { $0 + "/L0/001" }
-        var added = 0
-        for start in stride(from: 0, to: ids.count, by: 100) {
-            let chunk = Array(ids[start..<min(start + 100, ids.count)])
-            let list = chunk.map { "media item id \(PhotosAutomation.asQuote($0))" }.joined(separator: ", ")
-            src = "tell application \"Photos\" to add {\(list)} to album \(q)\nreturn \"ok\""
-            (_, err) = await PhotosAutomation.runOSA(src, timeout: 60)
-            if err.isEmpty {
-                added += chunk.count
-            } else {
-                for id in chunk {
-                    src = "tell application \"Photos\" to add {media item id \(PhotosAutomation.asQuote(id))} to album \(q)\nreturn \"ok\""
-                    let (_, e) = await PhotosAutomation.runOSA(src, timeout: 15)
-                    if e.isEmpty { added += 1 }
-                }
-            }
-            status = "Building “\(name)”… \(added) of \(ids.count)"
+    /// Whether an album with this name already exists, for the confirmation sheet's replace
+    /// warning. Read-only. `nil` means Photos couldn't be asked.
+    func albumExists(_ name: String) async -> Bool? {
+        await albums.albumExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Creates (or replaces) a Photos album holding every photo that matches `filter`.
+    /// Call only after the user confirms. Matches are re-read from the library now, and any
+    /// difference from `previewedCount` or any item Photos refused is reported in `status`.
+    func createAlbum(named rawName: String, filter: FilterExpression, previewedCount: Int) async {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isCreatingAlbum else { return }
+        isCreatingAlbum = true
+        defer { isCreatingAlbum = false }
+
+        // Hold `busy` for the whole build, like the tagging actions do. Otherwise the selection
+        // poll keeps running: while Photos waits on its own "Add N photos?" prompts the poll's
+        // read times out and overwrites the progress or final message with "Photos isn't responding".
+        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        busy = true
+        defer { busy = false }
+
+        status = "Checking the library for “\(name)”…"
+        let path = libraryPath
+        let fresh = await Task.detached { PhotosLibraryReader.matchingUUIDs(path, filter) }.value
+        let matches: FilterMatches
+        switch fresh {
+        case .success(let m): matches = m
+        case .invalidFilter(let issues):
+            status = issues.first?.message ?? "This filter can't run."
+            return
+        case .failure(let failure):
+            status = failure.message
+            return
+        }
+        guard !matches.uuids.isEmpty else {
+            status = matches.matchCount == 0
+                ? "No photos match this filter now, so no album was created."
+                : "None of the \(matches.matchCount.formatted()) matching photos has a Photos ID, so no album was created."
+            return
         }
 
-        _ = await PhotosAutomation.runOSA("tell application \"Photos\"\nactivate\nspotlight album \(q)\nend tell\nreturn \"ok\"")
-        status = "Album “\(name)” has \(added) item(s). Tag them, then right-click the tag again to rebuild it."
+        status = AlbumStatus.progressMessage(name: name, added: 0, total: matches.uuids.count)
+        let result = await albums.build(name: name, uuids: matches.uuids) { added, total in
+            await MainActor.run { self.status = AlbumStatus.progressMessage(name: name, added: added, total: total) }
+        }
+        switch result {
+        case .failure(let failure):
+            status = failure.message
+        case .success(let r):
+            await albums.reveal(name)
+            status = AlbumStatus.filterAlbumMessage(r, previewedCount: previewedCount,
+                                                    matchedNow: matches.matchCount,
+                                                    skippedWithoutID: matches.withoutID)
+        }
     }
 
     // MARK: Thumbnails
