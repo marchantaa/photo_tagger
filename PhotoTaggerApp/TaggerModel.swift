@@ -250,6 +250,45 @@ final class TaggerModel: ObservableObject {
         if state(of: kw) != .all { await toggle(kw) }
     }
 
+    /// Applies approved keyword additions from Review Center per photo so partial failures are
+    /// reported accurately. Saves all succeeded items' prior keywords as a single UndoStep and
+    /// re-reads Photos afterwards to reconcile.
+    func applyReviewKeywords(_ changes: [ReviewKeywordChange]) async -> [String: ReviewOutcome] {
+        guard !changes.isEmpty else { return [:] }
+        if uiTest != nil {
+            status = "UI testing: Photos isn't changed."
+            return Dictionary(uniqueKeysWithValues: changes.map { ($0.assetID, .failed("UI testing: Photos isn't changed.")) })
+        }
+
+        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        busy = true
+        defer { busy = false }
+
+        var outcomes: [String: ReviewOutcome] = [:]
+        var previous: [(String, [String])] = []
+        var totalAdded = 0
+
+        for change in changes {
+            if await apply([(change.assetID, change.after)]) {
+                outcomes[change.assetID] = .applied(added: change.added)
+                previous.append((change.assetID, change.before))
+                totalAdded += change.added.count
+            } else {
+                let err = status.isEmpty ? "Photos refused the update." : status
+                outcomes[change.assetID] = .failed(err)
+            }
+        }
+
+        if !previous.isEmpty {
+            pushUndo(UndoStep(label: "Review: +\(totalAdded) tag(s) on \(previous.count)", previous: previous))
+            status = "Review applied +\(totalAdded) keyword(s) on \(previous.count) photo(s)."
+        }
+
+        await fetchSelection()
+        scheduleLibraryRefresh()
+        return outcomes
+    }
+
     private func apply(_ updates: [(String, [String])]) async -> Bool {
         if uiTest != nil {
             status = "UI testing: Photos isn't changed."

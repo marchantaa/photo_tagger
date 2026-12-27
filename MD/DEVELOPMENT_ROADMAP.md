@@ -62,13 +62,13 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 5 — Review Center
 
-**Status: Planned**
+**Status: Complete (2026-12-27).**
 
-- Show each photo with suggested keywords, title, and caption.
-- Support accept, reject, edit, and batch decisions.
-- Preview exact metadata changes and confirm before applying.
-- Store per-photo outcomes and enough prior metadata for undo.
-- Re-read Photos after applying and report partial failures accurately.
+- ~~Show each photo with suggested keywords, title, and caption.~~ Done (`ReviewCenterView.swift`, `ReviewCenterModels.swift`).
+- ~~Support accept, reject, edit, and batch decisions.~~ Done (`Accept High`, `All / None / Skip`, per-keyword toggles, editable title/caption fields).
+- ~~Preview exact metadata changes and confirm before applying.~~ Done (inline **Confirm & Apply** panel listing exact additions per photo).
+- ~~Store per-photo outcomes and enough prior metadata for undo.~~ Done (`ReviewOutcome`, `UndoStep` in `TaggerModel.applyReviewKeywords`).
+- ~~Re-read Photos after applying and report partial failures accurately.~~ Done (per-photo apply with outcome tracking, selection refresh, and library refresh). Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
 
 **Exit criteria:** users can safely review and apply a batch with corrections and reliable, visible outcomes.
 

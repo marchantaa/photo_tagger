@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 5: Review Center
+
+- `PhotoTaggerApp/ReviewCenterModels.swift`: added `ReviewDecision`, `ReviewOutcome`, `KeywordDecision`, `ReviewItem`, `ReviewKeywordChange`, and observable `ReviewBatchStore`. High-confidence proposals start accepted while medium/low stay `pending`; existing keywords are always preserved in `resultingKeywords` / `keywordsToAdd`.
+- `PhotoTaggerApp/ReviewCenterView.swift`: added batch toolbar (`Accept High`, `Apply`), inline **Confirm & Apply** panel showing exact keyword additions per photo, and per-photo cards with thumbnail, outcome badge, **All / None / Skip**, per-keyword accept/reject toggles, and editable title/caption fields.
+- `PhotoTaggerApp/TaggerModel.swift`: added `applyReviewKeywords(_:)` applying per photo for accurate partial-failure reporting, recording all succeeded items' prior keywords in a single `UndoStep`, and refreshing Photos selection and library afterwards. Refuses writes under `-uiTesting`.
+- `PhotoTaggerApp/AppNavigation.swift`, `ContentViews.swift`, `IntelligenceModeView.swift`: enabled **Review (`⌘4`)**, owned `ReviewBatchStore` in `ContentView`, and added **Send to Review** in `IntelligenceModeView`.
+- `PhotoTaggerTests/ReviewCenterTests.swift`: added unit tests for initial confidence defaults, existing-keyword preservation, batch actions, skip, and outcome tracking.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Phase 4+: On-device Vision OCR and composite provider
 
 - `PhotoTaggerApp/IntelligenceEngine.swift`: added `VisionOCRProvider` (`VNRecognizeTextRequest`, `.accurate`, language correction enabled) with a pure `detections(from:)` helper that emits deduplicated full lines and word tokens (`>= 2` chars, filtering standalone 1-char lines too) with OCR line provenance. Added `CompositeRecognitionProvider` to merge multiple providers and tolerate partial failures.

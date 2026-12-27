@@ -9,6 +9,7 @@ import SwiftUI
 
 struct IntelligenceModeView: View {
     @EnvironmentObject private var model: TaggerModel
+    var onSendToReview: (([PhotoAnalysisProposal]) -> Void)? = nil
     @State private var proposals: [PhotoAnalysisProposal] = []
     @State private var failures: [String: String] = [:]
     @State private var isAnalyzing = false
@@ -58,6 +59,17 @@ struct IntelligenceModeView: View {
             }
 
             Spacer()
+
+            if let onSendToReview, !proposals.isEmpty {
+                Button {
+                    onSendToReview(proposals)
+                } label: {
+                    Label("Send to Review", systemImage: "checklist")
+                }
+                .disabled(isAnalyzing)
+                .accessibilityIdentifier("intelligenceSendToReviewButton")
+                .help("Open these proposals in Review Center to accept, reject, edit, and apply.")
+            }
 
             Button {
                 analyzeSelection()

@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var newKeyword = ""
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
+    @State private var reviewStore = ReviewBatchStore()
     // Under `-uiTesting`, a seeded library in a temporary folder; the real file is never touched.
     @State private var savedFilters = UITestLaunch.current.isEnabled
         ? UITestLaunch.current.makeSavedFilterLibrary()
@@ -37,7 +38,14 @@ struct ContentView: View {
                     onSwitchToTag: { section = .tag }
                 )
             case .intelligence:
-                IntelligenceModeView()
+                IntelligenceModeView { proposals in
+                    reviewStore.loadProposals(proposals, currentItems: model.items)
+                    section = .review
+                }
+            case .review:
+                ReviewCenterView(store: reviewStore) {
+                    section = .intelligence
+                }
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
