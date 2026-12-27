@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Step 8: Favorites and collapsible folders in saved-filters sidebar
+
+- `SavedFilter` (`SmartFilter.swift`): added optional `isFavorite: Bool?` and `folder: String?` fields so existing `SavedFilters.json` files decode cleanly.
+- `SavedFilterLibrary.swift`: added `toggleFavorite(_:now:)` and `setFolder(_:to:now:)` (trims names, clears on blank/`nil`, preserves cached match counts). `duplicate` keeps the original's folder and starts unfavorited. Normalized both sides in `recordPreview` comparison so callers can pass raw or draft-normalized expressions.
+- `SavedFiltersSidebar.swift`: added Favorites / Folder actions to the row context menu and loaded-filter `…` menu, inline folder editing, a **Favorites** section, **All Filters**, and alphabetically sorted collapsible folder sections (keeping the list flat when unused). Added star indicator and folder/favorite VoiceOver labels.
+- `SavedFilterLibraryTests.swift` & `SavedFilterStoreTests.swift`: added tests for favorites/folder persistence, trimming/clearing, duplicate behavior, and legacy JSON decoding; updated `toleratesUnknownExtraFields` to use `futureUnknownField` now that `isFavorite` is a real field.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Step 8: Saved-filter cached match counts and updated timestamps
 
 - `SavedFilter` (`SmartFilter.swift`): added optional `updatedAt`, `lastMatchCount`, and `lastPreviewedAt` fields so existing `SavedFilters.json` files decode cleanly with no migration.

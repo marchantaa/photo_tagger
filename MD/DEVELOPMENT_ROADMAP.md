@@ -33,7 +33,7 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 - ~~Run the manual accessibility walkthrough above and close Step 7.~~ Complete (2026-12-27).
 - ~~Add a dark-mode and Increase Contrast pass to the UI tests.~~ Done (2026-12-27): `-uiAppearance dark`, `-uiContrast increased`, `uiAppearanceProbe`, and Dark/Increase Contrast UI tests are in place, screenshots are opt-in via `PHOTOTAGGER_UI_SCREENSHOTS=1` to prevent `tearDown` stalls without Screen Recording permission, and `Photo TaggerUITests` passes on the host. Dark Mode warning contrast checked visually.
 - ~~Show cached match counts and the "updated" time on saved-filter rows (left out of Step 4).~~ Complete (2026-12-27): persisted `updatedAt`, `lastMatchCount`, and `lastPreviewedAt` as optional fields on `SavedFilter`, recorded counts on preview, cleared stale counts on expression edits, displayed both in `SavedFiltersSidebar` rows and VoiceOver labels, and verified unit + UI tests on the host.
-- Add Favourites or folders to the saved-filters sidebar (left out of Step 4).
+- ~~Add Favourites or folders to the saved-filters sidebar (left out of Step 4).~~ Complete (2026-12-27): persisted optional `isFavorite` and `folder` fields on `SavedFilter`, added `toggleFavorite` / `setFolder`, inline folder editing, Favorites and collapsible folder sections in `SavedFiltersSidebar`, and verified unit + UI tests on the host.
 - Open a saved filter's matches straight into a Tag-mode work queue.
 
 - Define a typed filter expression supporting AND, OR, NOT, keyword presence, and keyword absence.

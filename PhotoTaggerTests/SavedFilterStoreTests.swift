@@ -155,13 +155,13 @@ struct SavedFilterStoreTests {
     }
 
     @Test func toleratesUnknownExtraFields() throws {
-        // Forward compatibility: a newer build may add fields (e.g. isFavorite); older ones still load.
+        // Forward compatibility: a newer build may add unknown fields; older ones still load.
         let (store, folder) = try tempStore()
         defer { cleanUp(folder) }
 
         try store.save([sample[0]])
         var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL)) as? [[String: Any]])
-        json[0]["isFavorite"] = true
+        json[0]["futureUnknownField"] = true
         try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
 
         let result = try store.load()

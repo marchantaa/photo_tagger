@@ -227,6 +227,47 @@ struct SavedFilterLibraryTests {
         #expect(decoded[0].updatedAt == nil)
         #expect(decoded[0].lastMatchCount == nil)
         #expect(decoded[0].lastPreviewedAt == nil)
+        #expect(decoded[0].isFavorite == nil)
+        #expect(decoded[0].folder == nil)
+    }
+
+    @Test func favoritesAndFoldersPersistAcrossRelaunch() throws {
+        let (url, folder) = tempURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t1 = t0.addingTimeInterval(30)
+        let t2 = t0.addingTimeInterval(60)
+        let t3 = t0.addingTimeInterval(90)
+
+        let library = loadedLibrary(url)
+        let id = try #require(library.saveNew(name: "Game Day", expression: .has("football"), now: t0))
+        #expect(library.recordPreview(id, matchCount: 12, expression: .has("football"), now: t0))
+
+        #expect(library.toggleFavorite(id, now: t1))
+        #expect(library.filter(id: id)?.isFavorite == true)
+        #expect(library.filter(id: id)?.updatedAt == t1)
+        #expect(library.filter(id: id)?.lastMatchCount == 12)
+
+        #expect(library.setFolder(id, to: "  Sports  ", now: t2))
+        #expect(library.filter(id: id)?.folder == "Sports")
+        #expect(library.filter(id: id)?.updatedAt == t2)
+        #expect(library.filter(id: id)?.lastMatchCount == 12)
+
+        // Duplicate keeps folder but starts unfavorited.
+        let copy = try #require(library.duplicate(id, now: t2))
+        #expect(library.filter(id: copy)?.folder == "Sports")
+        #expect(library.filter(id: copy)?.isFavorite == nil)
+
+        let relaunched = loadedLibrary(url)
+        #expect(relaunched.filter(id: id)?.isFavorite == true)
+        #expect(relaunched.filter(id: id)?.folder == "Sports")
+
+        // Clearing favorite and folder via blank string.
+        #expect(library.toggleFavorite(id, now: t3))
+        #expect(library.setFolder(id, to: "   ", now: t3))
+        #expect(library.filter(id: id)?.isFavorite == nil)
+        #expect(library.filter(id: id)?.folder == nil)
     }
 }
 

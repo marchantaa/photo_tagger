@@ -15,9 +15,13 @@ struct SavedFiltersSidebar: View {
 
     @State private var renamingID: UUID?
     @State private var renameText = ""
+    @State private var movingFolderID: UUID?
+    @State private var folderText = ""
+    @State private var collapsedFolders: Set<String> = []
     @State private var pendingDeleteID: UUID?
     @State private var pendingLoadID: UUID?
     @FocusState private var renameFocused: Bool
+    @FocusState private var folderFocused: Bool
 
     /// Whether the editor differs from the loaded saved filter (or from a blank filter if none is loaded).
     var isDirty: Bool {
@@ -95,6 +99,18 @@ struct SavedFiltersSidebar: View {
 
     @ViewBuilder
     private func rowActions(_ filter: SavedFilter) -> some View {
+        let isFav = filter.isFavorite ?? false
+        Button(isFav ? "Remove from Favorites" : "Add to Favorites") {
+            library.toggleFavorite(filter.id)
+        }
+        .disabled(!library.canWrite)
+        Button("Move to Folder…") { startFolderEdit(filter) }
+            .disabled(!library.canWrite)
+        if filter.folder != nil {
+            Button("Remove from Folder") { library.setFolder(filter.id, to: nil) }
+                .disabled(!library.canWrite)
+        }
+        Divider()
         Button("Rename") { startRename(filter) }
             .disabled(!library.canWrite)
         Button("Duplicate") { library.duplicate(filter.id) }
@@ -142,6 +158,23 @@ struct SavedFiltersSidebar: View {
 
     // MARK: List
 
+    private var favorites: [SavedFilter] {
+        library.filters.filter { $0.isFavorite ?? false }
+    }
+
+    private var unfoldered: [SavedFilter] {
+        library.filters.filter { !($0.isFavorite ?? false) && $0.folder == nil }
+    }
+
+    private var folderGroups: [(name: String, items: [SavedFilter])] {
+        let grouped = Dictionary(grouping: library.filters.filter { !($0.isFavorite ?? false) && $0.folder != nil }) {
+            $0.folder!
+        }
+        return grouped.keys
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .map { (name: $0, items: grouped[$0] ?? []) }
+    }
+
     @ViewBuilder
     private var list: some View {
         if library.filters.isEmpty {
@@ -153,19 +186,95 @@ struct SavedFiltersSidebar: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("savedFiltersEmptyState")
         } else {
+            let favs = favorites
+            let ungrouped = unfoldered
+            let folders = folderGroups
+            let showSectionHeaders = !favs.isEmpty || !folders.isEmpty
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(library.filters) { filter in
-                        row(filter)
+                    if !favs.isEmpty {
+                        sectionHeader("Favorites", systemImage: "star.fill", iconColor: .yellow)
+                        ForEach(favs) { filter in
+                            row(filter)
+                        }
+                    }
+
+                    if !ungrouped.isEmpty {
+                        if showSectionHeaders {
+                            sectionHeader("All Filters", systemImage: "line.3.horizontal.decrease", iconColor: .secondary)
+                                .padding(.top, favs.isEmpty ? 0 : 6)
+                        }
+                        ForEach(ungrouped) { filter in
+                            row(filter)
+                        }
+                    }
+
+                    ForEach(folders, id: \.name) { group in
+                        let collapsed = collapsedFolders.contains(group.name)
+                        folderHeader(group.name, count: group.items.count, collapsed: collapsed)
+                            .padding(.top, 6)
+                        if !collapsed {
+                            ForEach(group.items) { filter in
+                                row(filter)
+                                    .padding(.leading, 10)
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
+    private func sectionHeader(_ title: String, systemImage: String, iconColor: Color) -> some View {
+        Label {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: systemImage)
+                .font(.caption2)
+                .foregroundStyle(iconColor)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 2)
+    }
+
+    private func folderHeader(_ name: String, count: Int, collapsed: Bool) -> some View {
+        Button {
+            if collapsed { collapsedFolders.remove(name) } else { collapsedFolders.insert(name) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 10)
+                Image(systemName: "folder")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text("\(count)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name) folder, \(count) \(count == 1 ? "filter" : "filters")")
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+    }
+
     private func row(_ filter: SavedFilter) -> some View {
         let isCurrent = filter.id == library.currentID
+        let isFav = filter.isFavorite ?? false
         let missing = libraryKeywords.map { filter.expression.missingKeywords(in: $0) } ?? []
+        let isInlineEditing = renamingID == filter.id || movingFolderID == filter.id || pendingDeleteID == filter.id
         return VStack(alignment: .leading, spacing: 2) {
             if renamingID == filter.id {
                 TextField("Name", text: $renameText)
@@ -180,6 +289,12 @@ struct SavedFiltersSidebar: View {
                     .accessibilityLabel("Filter name")
             } else {
                 HStack(spacing: 4) {
+                    if isFav {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.yellow)
+                            .accessibilityHidden(true)
+                    }
                     Text(filter.name)
                         .font(.callout.weight(isCurrent ? .semibold : .regular))
                         .lineLimit(1)
@@ -207,6 +322,19 @@ struct SavedFiltersSidebar: View {
 
             metadataRow(filter)
 
+            if movingFolderID == filter.id {
+                TextField("Folder name (empty to remove)", text: $folderText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($folderFocused)
+                    .onAppear { folderFocused = true }
+                    .onSubmit { commitFolderEdit(filter.id) }
+                    .onExitCommand { movingFolderID = nil }
+                    .onChange(of: folderFocused) { _, focused in
+                        if !focused, movingFolderID == filter.id { commitFolderEdit(filter.id) }
+                    }
+                    .accessibilityLabel("Folder name")
+            }
+
             if pendingDeleteID == filter.id {
                 HStack(spacing: 6) {
                     Text("Delete this saved filter?").font(.caption)
@@ -227,15 +355,15 @@ struct SavedFiltersSidebar: View {
         .contentShape(Rectangle())
         .onTapGesture { requestLoad(filter) }
         // Keyboard: with full keyboard access, Tab reaches the row and Return/Space loads it.
-        // Not focusable while its inline rename field or delete confirmation is showing.
-        .focusable(renamingID != filter.id && pendingDeleteID != filter.id)
+        // Not focusable while its inline rename/folder field or delete confirmation is showing.
+        .focusable(!isInlineEditing)
         .onKeyPress(keys: [.return, .space]) { _ in
             requestLoad(filter)
             return .handled
         }
         .contextMenu { rowActions(filter) }
-        // Combine for a single readable row, but keep children reachable while renaming or confirming.
-        .accessibilityElement(children: (renamingID == filter.id || pendingDeleteID == filter.id) ? .contain : .combine)
+        // Combine for a single readable row, but keep children reachable while editing or confirming.
+        .accessibilityElement(children: isInlineEditing ? .contain : .combine)
         .accessibilityLabel(rowAccessibilityLabel(filter, isCurrent: isCurrent, missing: missing))
         .accessibilityHint(isCurrent ? "Loaded in the editor" : "Loads this filter into the editor")
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
@@ -271,6 +399,8 @@ struct SavedFiltersSidebar: View {
     /// One sentence VoiceOver reads for a row: name, what it matches, count, updated time, then any state or warning.
     private func rowAccessibilityLabel(_ filter: SavedFilter, isCurrent: Bool, missing: [String]) -> String {
         var parts = ["\(filter.name), \(filter.expression.summary)"]
+        if filter.isFavorite ?? false { parts.append("Favorite") }
+        if let folder = filter.folder { parts.append("In folder \(folder)") }
         if let count = filter.lastMatchCount {
             parts.append("\(count.formatted()) \(count == 1 ? "photo" : "photos")")
         }
@@ -310,7 +440,7 @@ struct SavedFiltersSidebar: View {
     // MARK: Actions
 
     private func requestLoad(_ filter: SavedFilter) {
-        guard renamingID != filter.id else { return }
+        guard renamingID != filter.id, movingFolderID != filter.id else { return }
         if filter.id == library.currentID && !isDirty { return }
         if isDirty { pendingLoadID = filter.id } else { load(filter) }
     }
@@ -339,6 +469,7 @@ struct SavedFiltersSidebar: View {
     }
 
     private func startRename(_ filter: SavedFilter) {
+        movingFolderID = nil
         renameText = filter.name
         renamingID = filter.id
         renameFocused = true
@@ -348,5 +479,18 @@ struct SavedFiltersSidebar: View {
         guard renamingID == id else { return }
         renamingID = nil
         library.rename(id, to: renameText)
+    }
+
+    private func startFolderEdit(_ filter: SavedFilter) {
+        renamingID = nil
+        folderText = filter.folder ?? ""
+        movingFolderID = filter.id
+        folderFocused = true
+    }
+
+    private func commitFolderEdit(_ id: UUID) {
+        guard movingFolderID == id else { return }
+        movingFolderID = nil
+        library.setFolder(id, to: folderText)
     }
 }

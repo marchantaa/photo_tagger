@@ -174,6 +174,10 @@ nonisolated struct SavedFilter: Identifiable, Equatable, Codable, Sendable {
     var lastMatchCount: Int?
     /// When `lastMatchCount` was recorded.
     var lastPreviewedAt: Date?
+    /// Whether the filter is pinned to Favorites in the sidebar.
+    var isFavorite: Bool?
+    /// Optional folder name for grouping filters in the sidebar.
+    var folder: String?
 
     init(
         id: UUID = UUID(),
@@ -182,7 +186,9 @@ nonisolated struct SavedFilter: Identifiable, Equatable, Codable, Sendable {
         createdAt: Date = Date(),
         updatedAt: Date? = nil,
         lastMatchCount: Int? = nil,
-        lastPreviewedAt: Date? = nil
+        lastPreviewedAt: Date? = nil,
+        isFavorite: Bool? = nil,
+        folder: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -191,5 +197,7 @@ nonisolated struct SavedFilter: Identifiable, Equatable, Codable, Sendable {
         self.updatedAt = updatedAt
         self.lastMatchCount = lastMatchCount
         self.lastPreviewedAt = lastPreviewedAt
+        self.isFavorite = isFavorite
+        self.folder = folder
     }
 }

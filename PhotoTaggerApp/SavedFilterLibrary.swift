@@ -113,14 +113,39 @@ final class SavedFilterLibrary {
     }
 
     /// Records the cached match count from a preview, only if `expression` matches the saved filter
-    /// (compared in normalized draft form). Does not alter `updatedAt`.
+    /// (both compared in normalized draft form). Does not alter `updatedAt`.
     @discardableResult
     func recordPreview(_ id: UUID, matchCount: Int, expression: FilterExpression, now: Date = Date()) -> Bool {
         guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
-        guard FilterDraft(filters[index].expression).expression == expression else { return false }
+        guard FilterDraft(filters[index].expression).expression == FilterDraft(expression).expression else { return false }
         var next = filters
         next[index].lastMatchCount = matchCount
         next[index].lastPreviewedAt = now
+        return commit(next)
+    }
+
+    /// Toggles whether a saved filter is pinned to Favorites.
+    @discardableResult
+    func toggleFavorite(_ id: UUID, now: Date = Date()) -> Bool {
+        guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
+        var next = filters
+        let newValue = !(next[index].isFavorite ?? false)
+        next[index].isFavorite = newValue ? true : nil
+        next[index].updatedAt = now
+        return commit(next)
+    }
+
+    /// Moves a saved filter into `folder` (trimmed). Passing `nil` or a blank string removes it
+    /// from its folder. Does not clear cached match counts.
+    @discardableResult
+    func setFolder(_ id: UUID, to folder: String?, now: Date = Date()) -> Bool {
+        guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
+        let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        if filters[index].folder == normalized { lastError = nil; return true }
+        var next = filters
+        next[index].folder = normalized
+        next[index].updatedAt = now
         return commit(next)
     }
 
@@ -133,7 +158,9 @@ final class SavedFilterLibrary {
             name: uniqueName("\(original.name) copy"),
             expression: original.expression,
             createdAt: now,
-            updatedAt: now
+            updatedAt: now,
+            isFavorite: nil,
+            folder: original.folder
         )
         var next = filters
         next.insert(copy, at: index + 1)
