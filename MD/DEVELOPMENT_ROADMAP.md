@@ -45,9 +45,10 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 4 — Intelligence Engine
 
-**Status: In progress (foundation complete, 2026-12-27).**
+**Status: In progress (foundation + read-only Intelligence tab complete, 2026-12-27).**
 
-- Done: `PhotoTaggerApp/IntelligenceEngine.swift` (`RecognitionProvider` protocol, `VocabularyMatcher` preserving exact Photos keyword spelling and unique grouped leaves, `ConfidenceLevel` / `SignalProvenance`, `AppleVisionProvider` on-device `VNClassifyImageRequest`, and `IntelligenceEngine` coordinator) plus `PhotoTaggerTests/IntelligenceEngineTests.swift`. Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
+- Done: `PhotoTaggerApp/IntelligenceEngine.swift` (`RecognitionProvider` protocol, `VocabularyMatcher` preserving exact Photos keyword spelling and unique grouped leaves, `ConfidenceLevel` / `SignalProvenance`, `AppleVisionProvider` on-device `VNClassifyImageRequest`, and `IntelligenceEngine` coordinator) plus `PhotoTaggerTests/IntelligenceEngineTests.swift`.
+- Done: `PhotoTaggerApp/IntelligenceModeView.swift`, enabled **Intelligence** tab (`⌘3`), and `TaggerModel.cgImage(for:)` for read-only on-device selection analysis. Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
 - Compare eligible recognition options for supported macOS versions, privacy, latency, and quality.
 - ~~Keep analysis behind a provider interface.~~ Done (2026-12-27).
 - ~~Match detected subjects/scenes to existing Photos keywords, preserving exact vocabulary spelling.~~ Done (2026-12-27).

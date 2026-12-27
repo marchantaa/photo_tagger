@@ -31,14 +31,15 @@ enum AppSection: CaseIterable, Identifiable {
         }
     }
 
-    /// Only Tag and Filters are operational in this phase.
-    var isAvailable: Bool { self == .tag || self == .filters }
+    /// Tag, Filters, and read-only Intelligence preview are operational.
+    var isAvailable: Bool { self == .tag || self == .filters || self == .intelligence }
 
     /// ⌘1…⌘n for available sections.
     var shortcut: KeyEquivalent? {
         switch self {
         case .tag: "1"
         case .filters: "2"
+        case .intelligence: "3"
         default: nil
         }
     }

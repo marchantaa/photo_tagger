@@ -523,6 +523,13 @@ final class TaggerModel: ObservableObject {
         return thumbnailLoader.thumbnail(for: id, libraryPath: libraryPath)
     }
 
+    /// `CGImage` backing the cached preview image, used for read-only on-device Vision analysis.
+    func cgImage(for id: String) -> CGImage? {
+        guard let img = thumbnail(for: id) else { return nil }
+        var rect = CGRect(origin: .zero, size: img.size)
+        return img.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+
 }
 
 // MARK: - UI testing ------------------------------------------------------------------

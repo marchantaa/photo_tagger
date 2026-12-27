@@ -36,6 +36,8 @@ struct ContentView: View {
                     savedFilters: savedFilters,
                     onSwitchToTag: { section = .tag }
                 )
+            case .intelligence:
+                IntelligenceModeView()
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)

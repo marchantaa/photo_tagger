@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 4: Read-only Intelligence tab
+
+- `PhotoTaggerApp/AppNavigation.swift`: enabled `.intelligence` in `AppSection.isAvailable` and assigned shortcut `⌘3` in the **Go** menu.
+- `PhotoTaggerApp/TaggerModel.swift`: added `cgImage(for:)` alongside `thumbnail(for:)` for on-device Vision analysis (returns `nil` under `-uiTesting`).
+- `PhotoTaggerApp/IntelligenceModeView.swift`: added read-only preview UI (`On-Device · Read-Only` badge, **Analyze Selection** button, empty/ready/stale-selection states, per-photo proposal cards with matched existing Photos keywords, provenance, `High` / `Review` badges, confidence %, and collapsible unmapped detections). Nothing is written to Photos or uploaded off the Mac.
+- `PhotoTaggerApp/ContentViews.swift`: routed `case .intelligence:` to `IntelligenceModeView()`.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Phase 4: Intelligence Engine foundation
 
 - `PhotoTaggerApp/IntelligenceEngine.swift`: added read-only, provider-based Phase 4 domain models (`ConfidenceLevel`, `SignalProvenance`, `RawDetection`, `RawRecognitionResult`, `KeywordProposal`, `TextProposal`, `PhotoAnalysisProposal`), `RecognitionProvider` protocol, `VocabularyMatcher` (exact Photos keyword spelling, unique grouped leaf matching, unmapped detections kept separate, deduplication with merged provenance, confidence thresholds), on-device `AppleVisionProvider` (`VNClassifyImageRequest`), and `IntelligenceEngine` coordinator. Nothing writes to Photos or uploads media.
