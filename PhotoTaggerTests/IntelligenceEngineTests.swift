@@ -1,0 +1,108 @@
+import Testing
+import Foundation
+@testable import Photo_Tagger
+
+private nonisolated struct FakeRecognitionProvider: RecognitionProvider {
+    let id = "fake.provider"
+    let displayName = "Fake Provider"
+    let runsOnDevice = true
+    let result: RawRecognitionResult
+
+    func analyze(_ input: AnalysisInput, vocabulary: [String]) async throws -> RawRecognitionResult {
+        result
+    }
+}
+
+@Suite("IntelligenceEngine")
+struct IntelligenceEngineTests {
+    @Test func matcherPreservesExactVocabularySpellingAndMatchesUniqueLeaf() {
+        let matcher = VocabularyMatcher(minDetectionConfidence: 0.25, highThreshold: 0.75, mediumThreshold: 0.45)
+        let vocabulary = ["Sports - Football", "BYU", "Sunset"]
+        let detections = [
+            RawDetection(label: "football", confidence: 0.88),
+            RawDetection(label: "sunset", confidence: 0.62),
+            RawDetection(label: "coffee_mug", confidence: 0.91),
+            RawDetection(label: "byu", confidence: 0.10), // below minDetectionConfidence
+        ]
+
+        let output = matcher.match(
+            detections: detections,
+            vocabulary: vocabulary,
+            providerID: "test",
+            providerName: "Test Provider"
+        )
+
+        #expect(output.proposals.map(\.keyword) == ["Sports - Football", "Sunset"])
+        #expect(output.proposals[0].level == .high)
+        #expect(!output.proposals[0].needsReview)
+        #expect(output.proposals[0].provenance[0].note?.contains("Sports - Football") == true)
+
+        #expect(output.proposals[1].level == .medium)
+        #expect(output.proposals[1].needsReview)
+
+        #expect(output.unmapped.map(\.label) == ["coffee_mug"])
+    }
+
+    @Test func matcherKeepsAmbiguousLeafUnmapped() {
+        let matcher = VocabularyMatcher()
+        let vocabulary = ["People - Alex", "Pets - Alex"]
+        let output = matcher.match(
+            detections: [RawDetection(label: "Alex", confidence: 0.9)],
+            vocabulary: vocabulary,
+            providerID: "test",
+            providerName: "Test"
+        )
+        #expect(output.proposals.isEmpty)
+        #expect(output.unmapped.map(\.label) == ["Alex"])
+    }
+
+    @Test func matcherDeduplicatesAndKeepsHighestConfidence() {
+        let matcher = VocabularyMatcher()
+        let output = matcher.match(
+            detections: [
+                RawDetection(label: "football", confidence: 0.50),
+                RawDetection(label: "Sports - Football", confidence: 0.82),
+            ],
+            vocabulary: ["Sports - Football"],
+            providerID: "test",
+            providerName: "Test"
+        )
+        #expect(output.proposals.count == 1)
+        #expect(output.proposals[0].confidence == 0.82)
+        #expect(output.proposals[0].level == .high)
+        #expect(output.proposals[0].provenance.count == 2)
+    }
+
+    @Test func engineBuildsProposalsWithProvenanceAndOptionalText() async throws {
+        let fake = FakeRecognitionProvider(result: RawRecognitionResult(
+            detections: [
+                RawDetection(label: "byu", confidence: 0.9),
+                RawDetection(label: "stadium", confidence: 0.4),
+                RawDetection(label: "unlisted_object", confidence: 0.8),
+            ],
+            proposedTitle: "  Night Game at LaVell Edwards  ",
+            proposedCaption: "   ",
+            titleConfidence: 0.65
+        ))
+        let engine = IntelligenceEngine(provider: fake)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let proposal = try await engine.analyze(
+            AnalysisInput(assetID: "ASSET-1"),
+            vocabulary: ["BYU", "Stadium"],
+            now: now
+        )
+
+        #expect(proposal.assetID == "ASSET-1")
+        #expect(proposal.providerID == "fake.provider")
+        #expect(proposal.analyzedAt == now)
+        #expect(proposal.keywordProposals.map(\.keyword) == ["BYU", "Stadium"])
+        #expect(proposal.keywordProposals[0].level == .high)
+        #expect(proposal.keywordProposals[1].level == .low)
+        #expect(proposal.keywordProposals[1].needsReview)
+        #expect(proposal.unmappedDetections.map(\.label) == ["unlisted_object"])
+        #expect(proposal.titleProposal?.text == "Night Game at LaVell Edwards")
+        #expect(proposal.titleProposal?.level == .medium)
+        #expect(proposal.captionProposal == nil)
+    }
+}

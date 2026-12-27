@@ -2,6 +2,12 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 4: Intelligence Engine foundation
+
+- `PhotoTaggerApp/IntelligenceEngine.swift`: added read-only, provider-based Phase 4 domain models (`ConfidenceLevel`, `SignalProvenance`, `RawDetection`, `RawRecognitionResult`, `KeywordProposal`, `TextProposal`, `PhotoAnalysisProposal`), `RecognitionProvider` protocol, `VocabularyMatcher` (exact Photos keyword spelling, unique grouped leaf matching, unmapped detections kept separate, deduplication with merged provenance, confidence thresholds), on-device `AppleVisionProvider` (`VNClassifyImageRequest`), and `IntelligenceEngine` coordinator. Nothing writes to Photos or uploads media.
+- `PhotoTaggerTests/IntelligenceEngineTests.swift`: added unit tests covering exact spelling and leaf matching, ambiguous leaf rejection, deduplication/provenance merging, confidence classification, and optional editable title/caption proposals using a fake provider.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Step 8: Open saved filter matches in Tag-mode work queue
 
 - `TaggerModel.swift`: added `openFilterWorkQueue(named:filter:)` and `workQueueAlbumName(for:)` reusing `AlbumBuilder`, the `busy` lock, and the `uiTest` seam to build/replace a `"To Tag – <name>"` Photos album with every matching photo, reveal it in Photos, report counts/skipped IDs in `status`, and return `true` on success (zero matches leaves Photos untouched).
