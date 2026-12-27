@@ -46,6 +46,12 @@ struct ContentView: View {
                 ReviewCenterView(store: reviewStore) {
                     section = .intelligence
                 }
+            case .dashboard:
+                DashboardView(
+                    store: reviewStore,
+                    onOpenIntelligence: { section = .intelligence },
+                    onOpenReview: { section = .review }
+                )
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)

@@ -31,8 +31,10 @@ enum AppSection: CaseIterable, Identifiable {
         }
     }
 
-    /// Tag, Filters, read-only Intelligence preview, and Review Center are operational.
-    var isAvailable: Bool { self == .tag || self == .filters || self == .intelligence || self == .review }
+    /// Tag, Filters, Intelligence, Review Center, and Processing Dashboard are operational.
+    var isAvailable: Bool {
+        self == .tag || self == .filters || self == .intelligence || self == .review || self == .dashboard
+    }
 
     /// ⌘1…⌘n for available sections.
     var shortcut: KeyEquivalent? {
@@ -41,6 +43,7 @@ enum AppSection: CaseIterable, Identifiable {
         case .filters: "2"
         case .intelligence: "3"
         case .review: "4"
+        case .dashboard: "5"
         default: nil
         }
     }

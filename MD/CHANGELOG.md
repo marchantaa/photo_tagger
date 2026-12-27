@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 6: Processing Dashboard
+
+- `PhotoTaggerApp/DashboardView.swift`: added `DashboardSnapshot.make(selectedIDs:reviewItems:)` deriving live, reconciled totals straight from Photos selection and `ReviewBatchStore` (`In Scope`, `Not Processed`, `Pending Review`, `Applied`, `Skipped`, `Failed`), `FailureCategory` distinguishing **Media unavailable** from **Analysis / apply error**, metric grid, action row (**Open Intelligence**, **Open Review**, **Retry Failed**, **Clear Batch**), and **Needs Attention** failure list.
+- `PhotoTaggerApp/ReviewCenterModels.swift`: added `retryFailed()` resetting failed items back to `.pending`.
+- `PhotoTaggerApp/AppNavigation.swift` & `ContentViews.swift`: enabled **Dashboard (`⌘5`)** and routed it to `DashboardView`.
+- `PhotoTaggerTests/DashboardTests.swift`: added unit tests for count reconciliation, failure categorization, and `retryFailed()`.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Phase 5: Review Center
 
 - `PhotoTaggerApp/ReviewCenterModels.swift`: added `ReviewDecision`, `ReviewOutcome`, `KeywordDecision`, `ReviewItem`, `ReviewKeywordChange`, and observable `ReviewBatchStore`. High-confidence proposals start accepted while medium/low stay `pending`; existing keywords are always preserved in `resultingKeywords` / `keywordsToAdd`.

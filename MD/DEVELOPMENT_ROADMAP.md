@@ -74,12 +74,12 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 6 — Processing Dashboard
 
-**Status: Planned**
+**Status: Complete (2026-12-27).**
 
-- Show totals for selected/in-scope, not processed, analyzing, pending review, applied, skipped, and failed.
-- Keep counts consistent with the underlying work set.
-- Provide resume, retry, and open-review actions where appropriate.
-- Make errors actionable and distinguish unavailable media from analysis failures.
+- ~~Show totals for selected/in-scope, not processed, analyzing, pending review, applied, skipped, and failed.~~ Done (`DashboardView.swift`).
+- ~~Keep counts consistent with the underlying work set.~~ Done (`DashboardSnapshot.make` derives all counts live from selection and `ReviewBatchStore`).
+- ~~Provide resume, retry, and open-review actions where appropriate.~~ Done (**Open Intelligence**, **Open Review**, **Retry Failed**, **Clear Batch**).
+- ~~Make errors actionable and distinguish unavailable media from analysis failures.~~ Done (`FailureCategory` and **Needs Attention** list). Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
 
 **Exit criteria:** a user can tell exactly which photos have been processed and what remains.
 

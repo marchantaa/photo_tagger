@@ -202,6 +202,19 @@ final class ReviewBatchStore {
         items = []
     }
 
+    /// Resets every failed item back to `.pending` so it can be reviewed or retried.
+    @discardableResult
+    func retryFailed() -> Int {
+        var reset = 0
+        for i in items.indices {
+            if case .failed = items[i].outcome {
+                items[i].outcome = .pending
+                reset += 1
+            }
+        }
+        return reset
+    }
+
     func buildPendingApplyChanges() -> [ReviewKeywordChange] {
         items.compactMap { item in
             guard item.hasPendingChange else { return nil }
