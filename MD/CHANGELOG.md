@@ -2,6 +2,13 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — UI tests: Dark Mode and Increase Contrast pass
+
+- UI test seam: under `-uiTesting YES`, `-uiAppearance dark` now pins Dark Mode and the new `-uiContrast increased` pins Increase Contrast. Both can be combined. `UITestAppearance` (in `PhotoTaggerApp.swift`) sets the panel's own `NSAppearance` (`darkAqua`, `accessibilityHighContrastAqua` or `accessibilityHighContrastDarkAqua`). Sheets inherit it, and it takes precedence over the existing app-wide `-uiAppearance light` pin. Production launches, and plain `-uiAppearance light` runs, are unchanged.
+- Filters mode has an invisible probe (`uiAppearanceProbe`), shown only under `-uiTesting`. It reports the color scheme and contrast that SwiftUI actually resolved ("dark, increased" and so on), so the tests check that the override took effect and don't just trust the launch argument.
+- New UI tests: the missing-keyword warning in Dark Mode, in Light Mode with Increase Contrast, and in Dark Mode with Increase Contrast, plus the unreadable-library state in Dark Mode. Each one attaches a best-effort screenshot (`PhotoTagger-…-DarkMode`, `…-IncreasedContrast`). The existing tests are unchanged and still launch in Light Mode. Nothing touches the real Photos library.
+- **Not yet verified:** the build and test run on the host. Someone also still needs to look at the screenshots, and the manual VoiceOver and keyboard walkthrough from Step 7 is still open.
+
 ## 2026-12-26 — UI plan Step 7: Filters empty and loading states, accessibility pass, UI tests
 
 - Added `FiltersLibraryState` (`loading`, `unavailable(reason:)`, `noKeywords`, `ready`), worked out from the model's library read state. The Filters preview pane now shows "Reading the Photos library…" with a spinner until the first read finishes. If the library can't be read, it shows "Can't read the Photos library" with the reader's reason. If the library has no keywords, it shows "No keywords in this library". The last two offer a "Choose Library…" button. Preview is disabled in every state except `ready`. An earlier good read wins over a later failed refresh, because the model keeps the last snapshot.

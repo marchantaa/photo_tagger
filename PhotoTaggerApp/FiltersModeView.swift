@@ -40,6 +40,9 @@ struct FiltersModeView: View {
                 .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(16)
+        .overlay(alignment: .bottomTrailing) {
+            if UITestLaunch.current.isEnabled { AppearanceProbe() }
+        }
         .onChange(of: draft) {
             invalidatePreview()
             if !model.isCreatingAlbum { showAlbumStatus = false }
@@ -330,6 +333,32 @@ struct FiltersModeView: View {
             isLoading = false
             previewTask = nil
         }
+    }
+}
+
+/// Under `-uiTesting` only: reports the color scheme and contrast SwiftUI actually resolved, so UI
+/// tests can check that `-uiAppearance dark` / `-uiContrast increased` took effect. Effectively
+/// invisible. A real `Text` (static text) carrying the string in both its label and value: macOS
+/// XCUITest dropped the value of a bare `Color.clear` element, reading only "Appearance ".
+private struct AppearanceProbe: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var summary: String {
+        "\(colorScheme == .dark ? "dark" : "light"), \(contrast == .increased ? "increased" : "standard")"
+    }
+
+    var body: some View {
+        Text(summary)
+            .font(.system(size: 1))
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: 1, height: 1)
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("uiAppearanceProbe")
+            .accessibilityLabel(summary)
+            .accessibilityValue(summary)
     }
 }
 

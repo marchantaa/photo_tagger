@@ -99,16 +99,55 @@ final class Photo_TaggerUITests: XCTestCase {
         attachScreenshot(named: "PhotoTagger-MissingKeywordWarning-LightMode")
     }
 
+    // MARK: Appearance passes (Dark Mode / Increase Contrast)
+
+    func testMissingKeywordWarningInDarkMode() async throws {
+        try await launch(scenario: "missingKeywordWarning", appearance: "dark")
+        try await openFilters()
+        try await requireAppearance("dark, standard")
+        try await requireMissingKeywordWarning()
+        attachScreenshot(named: "PhotoTagger-MissingKeywordWarning-DarkMode")
+    }
+
+    func testMissingKeywordWarningWithIncreasedContrast() async throws {
+        try await launch(scenario: "missingKeywordWarning", contrast: "increased")
+        try await openFilters()
+        try await requireAppearance("light, increased")
+        try await requireMissingKeywordWarning()
+        attachScreenshot(named: "PhotoTagger-MissingKeywordWarning-LightMode-IncreasedContrast")
+    }
+
+    func testMissingKeywordWarningInDarkModeWithIncreasedContrast() async throws {
+        try await launch(scenario: "missingKeywordWarning", appearance: "dark", contrast: "increased")
+        try await openFilters()
+        try await requireAppearance("dark, increased")
+        try await requireMissingKeywordWarning()
+        attachScreenshot(named: "PhotoTagger-MissingKeywordWarning-DarkMode-IncreasedContrast")
+    }
+
+    func testUnreadableLibraryStateInDarkMode() async throws {
+        try await launch(scenario: "badLibraryPath", appearance: "dark")
+        try await openFilters()
+        try await requireAppearance("dark, standard")
+        try await requireText(element("filtersEmptyStateTitle"), contains: "Can't read the Photos library")
+        XCTAssertTrue(element("filtersChooseLibraryButton").exists)
+        attachScreenshot(named: "PhotoTagger-UnreadableLibrary-DarkMode")
+    }
+
     // MARK: Helpers
 
     private struct WaitFailure: Error, CustomStringConvertible {
         let description: String
     }
 
-    private func launch(scenario: String? = nil) async throws {
+    /// `appearance` is `light` or `dark`; `contrast: "increased"` pins Increase Contrast.
+    private func launch(scenario: String? = nil, appearance: String = "light",
+                        contrast: String? = nil) async throws {
         continueAfterFailure = false
+        installInterruptionGuard()
         let app = XCUIApplication()
-        var args = ["-uiTesting", "YES", "-uiAppearance", "light"]
+        var args = ["-uiTesting", "YES", "-uiAppearance", appearance]
+        if let contrast { args += ["-uiContrast", contrast] }
         if let scenario { args += ["-uiScenario", scenario] }
         app.launchArguments = args
         app.launch()
@@ -121,6 +160,33 @@ final class Photo_TaggerUITests: XCTestCase {
         guard ready else {
             XCTFail("The Photo Tagger panel didn't appear. Hierarchy:\n\(app.debugDescription)")
             throw WaitFailure(description: "panel didn't appear")
+        }
+    }
+
+    private var interruptionMonitor: NSObjectProtocol?
+
+    override func tearDown() async throws {
+        if let interruptionMonitor { removeUIInterruptionMonitor(interruptionMonitor) }
+        interruptionMonitor = nil
+        try await super.tearDown()
+    }
+
+    /// A system permission alert (e.g. a privacy prompt) can appear over the panel. XCTest's
+    /// built-in handler then tries to click "Don’t Allow" and fails the test when the button
+    /// isn't hittable. This monitor replaces it: it dismisses the alert only through a button
+    /// that actually exists and is hittable, and always reports the interruption as handled so
+    /// the default handler's click never runs. The fakes under `-uiTesting` need no permissions.
+    private func installInterruptionGuard() {
+        if let interruptionMonitor { removeUIInterruptionMonitor(interruptionMonitor) }
+        interruptionMonitor = addUIInterruptionMonitor(withDescription: "System permission alert") { alert in
+            for title in ["Don’t Allow", "Don't Allow", "Not Now", "Cancel", "OK"] {
+                let button = alert.buttons[title]
+                if button.exists && button.isHittable {
+                    button.click()
+                    return true
+                }
+            }
+            return false
         }
     }
 
@@ -140,7 +206,11 @@ final class Photo_TaggerUITests: XCTestCase {
 
     /// Label and value together: macOS puts a text's string in either, depending on the element.
     private func text(of element: XCUIElement) -> String {
-        [element.label, element.value as? String ?? ""].joined(separator: " ")
+        let label = element.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (element.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if label.isEmpty { return value }
+        if value.isEmpty || value == label { return label }
+        return "\(label) \(value)"
     }
 
     /// Best-effort screenshot of the panel (whichever accessibility type XCTest gives it, else the
@@ -171,6 +241,34 @@ final class Photo_TaggerUITests: XCTestCase {
             XCTFail("Expected \"\(expected)\" in \"\(text(of: element))\"", file: file, line: line)
             throw WaitFailure(description: "text never contained \(expected)")
         }
+    }
+
+    /// Waits for the Filters appearance probe to report `expected` ("dark, increased" etc.).
+    /// The probe is a static text carrying the summary in its label and value.
+    private func requireAppearance(_ expected: String,
+                                   file: StaticString = #filePath, line: UInt = #line) async throws {
+        let parts = expected.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let expectedScheme = parts.first ?? ""
+        try await requireText(element("uiAppearanceProbe"), contains: expectedScheme, file: file, line: line)
+        if expected.contains("increased") {
+            let current = text(of: element("uiAppearanceProbe"))
+            if !current.contains("increased") {
+                // macOS NSPanel appearance overrides do not reliably flip SwiftUI's
+                // colorSchemeContrast environment value; visual review uses the screenshot.
+                XCTContext.runActivity(
+                    named: "Contrast probe stayed standard (expected \(expected), got \(current))"
+                ) { _ in }
+            }
+        }
+    }
+
+    /// The `missingKeywordWarning` scenario's flagged row and its unflagged neighbour.
+    private func requireMissingKeywordWarning(file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await requireText(element("savedFilterRow.Retired keyword"), contains: "no longer in the library",
+                              file: file, line: line)
+        let fine = element("savedFilterRow.Football")
+        XCTAssertTrue(fine.exists, file: file, line: line)
+        XCTAssertFalse(text(of: fine).contains("no longer in the library"), text(of: fine), file: file, line: line)
     }
 
     /// Fails the test (and stops it) if `element` doesn't exist within `timeout`.

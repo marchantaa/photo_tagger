@@ -70,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.becomesKeyOnlyIfNeeded = true      // only takes keyboard focus for the text fields
         p.collectionBehavior = [.fullScreenAuxiliary]
         p.minSize = NSSize(width: 600, height: 400)
+        let forcedAppearance = UITestAppearance(arguments: ProcessInfo.processInfo.arguments)
+        if let forced = forcedAppearance {
+            p.appearance = NSAppearance(named: forced.appearanceName)
+        }
         p.contentView = FirstMouseHostingView(rootView: AnyView(ContentView().environmentObject(model)))
         if !p.setFrameUsingName("PhotoTaggerPanel") { p.center() }
         p.setFrameAutosaveName("PhotoTaggerPanel")
@@ -103,3 +107,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
    right-click the tag again to rebuild the album with what's left.
  • If your library isn't on the X9, use the gear menu › Choose Library… and pick the .photoslibrary.
 */
+
+
+/// Appearance overrides for UI tests, read only under `-uiTesting YES`.
+nonisolated struct UITestAppearance: Equatable, Sendable {
+    static let contrastFlag = "-uiContrast"
+
+    var isDark: Bool
+    var increasesContrast: Bool
+
+    init?(arguments: [String]) {
+        guard UITestLaunch(arguments: arguments).isEnabled else { return nil }
+        func value(after flag: String) -> String? {
+            guard let idx = arguments.firstIndex(of: flag), arguments.indices.contains(idx + 1) else {
+                return nil
+            }
+            return arguments[idx + 1]
+        }
+        let appearanceValue = value(after: "-uiAppearance")?.lowercased()
+        let contrastValue = value(after: Self.contrastFlag)?.lowercased()
+        let isDark = appearanceValue == "dark"
+        let increasesContrast = contrastValue == "increased"
+        guard isDark || increasesContrast else { return nil }
+        self.isDark = isDark
+        self.increasesContrast = increasesContrast
+    }
+
+    var appearanceName: NSAppearance.Name {
+        switch (isDark, increasesContrast) {
+        case (false, true): return .accessibilityHighContrastAqua
+        case (true, true):  return .accessibilityHighContrastDarkAqua
+        case (true, false): return .darkAqua
+        case (false, false): return .aqua
+        }
+    }
+}
