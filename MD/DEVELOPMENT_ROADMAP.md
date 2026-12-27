@@ -52,6 +52,7 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 - ~~Match detected subjects/scenes to existing Photos keywords, preserving exact vocabulary spelling.~~ Done (2026-12-27): `VocabularyMatcher` with unique grouped leaf matching and `unmappedDetections`.
 - ~~Attach confidence and evidence/provenance to every proposal; mark low-confidence results for review.~~ Done (2026-12-27): `ConfidenceLevel`, `SignalProvenance`, and read-only **Intelligence** tab (`⌘3`, `IntelligenceModeView.swift`).
 - Propose titles and captions as editable text (model types `TextProposal` in place; generation and editing land with Phase 5 Review Center).
+- Bonus (2026-12-27): added on-device `VisionOCRProvider` (`VNRecognizeTextRequest`) and `CompositeRecognitionProvider`, wired into **Intelligence** mode (`⌘3`) and verified on the host.
 - ~~Keep analysis behind a provider interface.~~ Done (2026-12-27).
 - ~~Match detected subjects/scenes to existing Photos keywords, preserving exact vocabulary spelling.~~ Done (2026-12-27).
 - ~~Attach confidence and evidence/provenance to every proposal; mark low-confidence results for review.~~ Done (2026-12-27).

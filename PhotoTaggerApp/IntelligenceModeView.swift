@@ -15,7 +15,9 @@ struct IntelligenceModeView: View {
     @State private var analyzedSelectionIDs: [String] = []
     @State private var analysisTask: Task<Void, Never>?
 
-    private let engine = IntelligenceEngine(provider: AppleVisionProvider())
+    private let engine = IntelligenceEngine(
+        provider: CompositeRecognitionProvider(providers: [AppleVisionProvider(), VisionOCRProvider()])
+    )
 
     private var selectionIDs: [String] { model.items.map(\.id) }
     private var hasStaleResults: Bool {
@@ -50,7 +52,7 @@ struct IntelligenceModeView: View {
                         .padding(.vertical, 2)
                         .background(.quaternary.opacity(0.6), in: Capsule())
                 }
-                Text("Matches Apple Vision detections to your existing Photos keywords. Nothing is written to Photos.")
+                Text("Matches Apple Vision + OCR detections to your existing Photos keywords. Nothing is written to Photos.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

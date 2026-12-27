@@ -105,4 +105,39 @@ struct IntelligenceEngineTests {
         #expect(proposal.titleProposal?.level == .medium)
         #expect(proposal.captionProposal == nil)
     }
+
+    @Test func visionOCRDetectionsTokenizeAndDeduplicate() {
+        let detections = VisionOCRProvider.detections(from: [
+            (text: "BYU COUGARS", confidence: 0.92),
+            (text: "BYU", confidence: 0.70), // lower confidence than token from line 1
+            (text: "A", confidence: 0.99),   // single-letter token skipped
+        ])
+        let byu = detections.first { VocabularyMatcher.normalize($0.label) == "byu" }
+        #expect(byu?.confidence == 0.92)
+        #expect(detections.contains { $0.label == "COUGARS" })
+        #expect(detections.contains { $0.label == "BYU COUGARS" })
+        #expect(!detections.contains { $0.label == "A" })
+    }
+
+    @Test func compositeProviderMergesResultsAndToleratesPartialFailure() async throws {
+        struct FailingProvider: RecognitionProvider {
+            let id = "fake.fail"
+            let displayName = "Failing"
+            let runsOnDevice = true
+            func analyze(_ input: AnalysisInput, vocabulary: [String]) async throws -> RawRecognitionResult {
+                throw RecognitionError.providerFailed("boom")
+            }
+        }
+
+        let good = FakeRecognitionProvider(result: RawRecognitionResult(
+            detections: [RawDetection(label: "BYU", confidence: 0.85)],
+            proposedTitle: "Stadium Banner"
+        ))
+        let composite = CompositeRecognitionProvider(providers: [FailingProvider(), good])
+        let result = try await composite.analyze(AnalysisInput(assetID: "ASSET-2"), vocabulary: ["BYU"])
+
+        #expect(composite.runsOnDevice)
+        #expect(result.detections.map(\.label) == ["BYU"])
+        #expect(result.proposedTitle == "Stadium Banner")
+    }
 }

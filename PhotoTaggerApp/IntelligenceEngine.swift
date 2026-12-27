@@ -299,6 +299,150 @@ nonisolated struct AppleVisionProvider: RecognitionProvider {
     }
 }
 
+// MARK: - On-device Apple Vision OCR provider -------------------------------------
+
+/// 100% on-device text recognition using Apple's Vision framework.
+/// Useful for jerseys, scoreboards, banners, signs, and event flyers.
+nonisolated struct VisionOCRProvider: RecognitionProvider {
+    let id = "apple.vision.ocr"
+    let displayName = "Apple Vision OCR (On-Device)"
+    let runsOnDevice = true
+
+    var recognitionLevel: VNRequestTextRecognitionLevel
+    var usesLanguageCorrection: Bool
+    var minObservationConfidence: Float
+
+    init(
+        recognitionLevel: VNRequestTextRecognitionLevel = .accurate,
+        usesLanguageCorrection: Bool = true,
+        minObservationConfidence: Float = 0.3
+    ) {
+        self.recognitionLevel = recognitionLevel
+        self.usesLanguageCorrection = usesLanguageCorrection
+        self.minObservationConfidence = minObservationConfidence
+    }
+
+    func analyze(_ input: AnalysisInput, vocabulary: [String]) async throws -> RawRecognitionResult {
+        guard let image = input.image else { throw RecognitionError.missingImage }
+        return try await Task.detached(priority: .userInitiated) {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = recognitionLevel
+            request.usesLanguageCorrection = usesLanguageCorrection
+            let handler = VNImageRequestHandler(cgImage: image, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                throw RecognitionError.providerFailed(error.localizedDescription)
+            }
+            let lines: [(text: String, confidence: Double)] = (request.results ?? []).compactMap { obs in
+                guard let top = obs.topCandidates(1).first,
+                      top.confidence >= minObservationConfidence else { return nil }
+                return (top.string, Double(top.confidence))
+            }
+            return RawRecognitionResult(detections: Self.detections(from: lines))
+        }.value
+    }
+
+    /// Converts recognized text lines into deduplicated `RawDetection`s containing both each
+    /// full line and individual word tokens (`>= 2` chars) so keywords like `"BYU"` match even
+    /// when surrounded by other words on a banner or scoreboard.
+    nonisolated static func detections(from lines: [(text: String, confidence: Double)]) -> [RawDetection] {
+        var best: [String: RawDetection] = [:]
+
+        func record(_ label: String, confidence: Double, note: String?) {
+            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2 else { return }
+            let norm = VocabularyMatcher.normalize(trimmed)
+            guard !norm.isEmpty else { return }
+            if let existing = best[norm], existing.confidence >= confidence { return }
+            best[norm] = RawDetection(label: trimmed, confidence: confidence, note: note)
+        }
+
+        for line in lines {
+            let trimmedLine = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedLine.isEmpty else { continue }
+            record(trimmedLine, confidence: line.confidence, note: "Recognized text")
+
+            let words = trimmedLine
+                .split { !$0.isLetter && !$0.isNumber }
+                .map(String.init)
+                .filter { $0.count >= 2 }
+            if words.count > 1 {
+                for word in words {
+                    record(word, confidence: line.confidence, note: "From OCR line “\(trimmedLine)”")
+                }
+            }
+        }
+
+        return best.values.sorted { a, b in
+            if a.confidence != b.confidence { return a.confidence > b.confidence }
+            return a.label.localizedCaseInsensitiveCompare(b.label) == .orderedAscending
+        }
+    }
+}
+
+// MARK: - Composite provider ------------------------------------------------------
+
+/// Runs multiple `RecognitionProvider`s and merges their raw detections.
+/// Tolerates partial failure: if at least one provider succeeds, returns its results.
+nonisolated struct CompositeRecognitionProvider: RecognitionProvider {
+    let id: String
+    let displayName: String
+    let providers: [any RecognitionProvider]
+
+    var runsOnDevice: Bool { providers.allSatisfy(\.runsOnDevice) }
+
+    init(
+        id: String = "apple.vision.composite",
+        displayName: String = "Apple Vision + OCR (On-Device)",
+        providers: [any RecognitionProvider] = [AppleVisionProvider(), VisionOCRProvider()]
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.providers = providers
+    }
+
+    func analyze(_ input: AnalysisInput, vocabulary: [String]) async throws -> RawRecognitionResult {
+        var detections: [RawDetection] = []
+        var proposedTitle: String?
+        var proposedCaption: String?
+        var titleConfidence: Double?
+        var captionConfidence: Double?
+        var succeeded = 0
+        var lastError: Error?
+
+        for provider in providers {
+            do {
+                let result = try await provider.analyze(input, vocabulary: vocabulary)
+                succeeded += 1
+                detections.append(contentsOf: result.detections)
+                if proposedTitle == nil, let t = result.proposedTitle {
+                    proposedTitle = t
+                    titleConfidence = result.titleConfidence
+                }
+                if proposedCaption == nil, let c = result.proposedCaption {
+                    proposedCaption = c
+                    captionConfidence = result.captionConfidence
+                }
+            } catch {
+                lastError = error
+            }
+        }
+
+        guard succeeded > 0 else {
+            throw lastError ?? RecognitionError.providerFailed("No recognition providers ran.")
+        }
+
+        return RawRecognitionResult(
+            detections: detections,
+            proposedTitle: proposedTitle,
+            proposedCaption: proposedCaption,
+            titleConfidence: titleConfidence,
+            captionConfidence: captionConfidence
+        )
+    }
+}
+
 // MARK: - Intelligence engine coordinator -----------------------------------------
 
 nonisolated struct IntelligenceEngine: Sendable {

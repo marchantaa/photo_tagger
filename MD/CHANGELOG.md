@@ -2,6 +2,13 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 4+: On-device Vision OCR and composite provider
+
+- `PhotoTaggerApp/IntelligenceEngine.swift`: added `VisionOCRProvider` (`VNRecognizeTextRequest`, `.accurate`, language correction enabled) with a pure `detections(from:)` helper that emits deduplicated full lines and word tokens (`>= 2` chars, filtering standalone 1-char lines too) with OCR line provenance. Added `CompositeRecognitionProvider` to merge multiple providers and tolerate partial failures.
+- `PhotoTaggerApp/IntelligenceModeView.swift`: switched the default engine to `CompositeRecognitionProvider(providers: [AppleVisionProvider(), VisionOCRProvider()])` and updated the subtitle.
+- `PhotoTaggerTests/IntelligenceEngineTests.swift`: added unit tests for OCR tokenization/deduplication and composite partial-failure handling.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Phase 4: Recognition provider evaluation
 
 - Added `MD/INTELLIGENCE_PROVIDERS.md` comparing Apple Vision classification, Vision OCR, on-device Core ML / CLIP, on-device Foundation Models, and opt-in cloud multimodal APIs across macOS support, privacy, latency, keyword-matching quality, and title/caption suitability.
