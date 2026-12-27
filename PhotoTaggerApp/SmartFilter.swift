@@ -139,3 +139,22 @@ nonisolated enum FilterFailure: Equatable, Sendable {
         }
     }
 }
+
+// MARK: - Saved filter -----------------------------------------------------------
+
+/// A named filter the user has saved. Persisted by `SavedFilterStore` as JSON, so field
+/// names are part of the on-disk format: add new fields as optional (or decode them with
+/// a default) rather than renaming or removing existing ones.
+nonisolated struct SavedFilter: Identifiable, Equatable, Codable, Sendable {
+    var id: UUID
+    var name: String
+    var expression: FilterExpression
+    var createdAt: Date
+
+    init(id: UUID = UUID(), name: String, expression: FilterExpression, createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.expression = expression
+        self.createdAt = createdAt
+    }
+}
