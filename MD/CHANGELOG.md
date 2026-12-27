@@ -2,6 +2,16 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-26 — UI plan Step 6: create an album from a filter
+
+- Added a "Create Album in Photos…" button to the Filters preview. It appears only when the preview has at least one match and is disabled while an album is being built. It opens `AlbumConfirmationSheet`, which has an editable name (the loaded saved filter's name, otherwise the filter summary cut to 60 characters), the match count, the filter summary, and a replace warning. While the sheet is open, nothing is written to Photos. The only call it makes is a read-only `exists album` check, sent 350 ms after typing stops. When an album with the name already exists, the button reads "Replace Album".
+- Added `AlbumBuilder` and the `PhotosScripting` seam (`LivePhotosScripting` uses `osascript`), so tests make no real Photos writes. `build` deletes any top-level album with that name, makes a new empty one, and adds items in chunks of 100. If a chunk fails, its items are retried one at a time, and the ones that still fail are counted. The Tag-mode work queue (`buildQueue`) now uses the same builder.
+- `TaggerModel.createAlbum` runs only after Create is pressed. It re-reads every match with the new `PhotosLibraryReader.matchingUUIDs` (no 12-item cap, oldest first) and builds the album. It shows progress in the shared status line, opens the album in Photos, and then reports the final count. The report also covers items Photos refused, matches with no Photos ID that were skipped, and any change in the match count since the preview ("N matched then, M now"). If nothing matches now, no album is created.
+- Fix (`c0b9937`): `createAlbum` holds `busy` for the whole build. Before this, the selection poll timed out while Photos showed its "Add N photos?" prompts and replaced the progress or result text with "Photos isn't responding".
+- `previewFilter` and `matchingUUIDs` now share one evaluation path. Added `FilterMatches` / `FilterMatchResult`. `runOSA`, `asQuote` and `friendlyError` are now `nonisolated`.
+- Tests: `AlbumBuilderTests` (reset then chunked adds, one-by-one retry with failure counts, stopping before any add when the album can't be made, AppleScript quoting, empty list, `albumExists` parsing and the nil case, status text) and three `matchingUUIDs` cases in `PreviewFilterTests`.
+- **Verified on the real library.** Album creation, preview-to-Photos count match, and Cancel/no-premature-write checks passed; unblocking Step 7.
+
 ## 2026-12-26 — UI plan Step 4: saved filters list
 
 - Added `SavedFilterLibrary` (`@Observable`, owned by `ContentView`), which sits on top of `SavedFilterStore`. Save As, Save, rename, duplicate and delete are each written to disk before the list changes. If a write fails, the list stays as it was and the error is shown. If the file exists but can't be read, saving is switched off for the session so the file isn't overwritten. A damaged file is moved aside by the store and the backup's name is shown. Only the app's own JSON is written; Photos is never touched. Names are trimmed, a blank name is rejected, and a name already in use (ignoring case) gets " 2", " 3" and so on.
