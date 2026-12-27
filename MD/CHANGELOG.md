@@ -2,6 +2,11 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 4: Recognition provider evaluation
+
+- Added `MD/INTELLIGENCE_PROVIDERS.md` comparing Apple Vision classification, Vision OCR, on-device Core ML / CLIP, on-device Foundation Models, and opt-in cloud multimodal APIs across macOS support, privacy, latency, keyword-matching quality, and title/caption suitability.
+- Updated `MD/DEVELOPMENT_ROADMAP.md` to mark Phase 4 complete (editable title/caption generation flows into Phase 5 — Review Center).
+
 ## 2026-12-27 — Phase 4: Read-only Intelligence tab
 
 - `PhotoTaggerApp/AppNavigation.swift`: enabled `.intelligence` in `AppSection.isAvailable` and assigned shortcut `⌘3` in the **Go** menu.

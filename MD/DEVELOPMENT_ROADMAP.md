@@ -45,11 +45,13 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 4 — Intelligence Engine
 
-**Status: In progress (foundation + read-only Intelligence tab complete, 2026-12-27).**
+**Status: Complete (2026-12-27; title/caption generation deferred behind Review Center UI).**
 
-- Done: `PhotoTaggerApp/IntelligenceEngine.swift` (`RecognitionProvider` protocol, `VocabularyMatcher` preserving exact Photos keyword spelling and unique grouped leaves, `ConfidenceLevel` / `SignalProvenance`, `AppleVisionProvider` on-device `VNClassifyImageRequest`, and `IntelligenceEngine` coordinator) plus `PhotoTaggerTests/IntelligenceEngineTests.swift`.
-- Done: `PhotoTaggerApp/IntelligenceModeView.swift`, enabled **Intelligence** tab (`⌘3`), and `TaggerModel.cgImage(for:)` for read-only on-device selection analysis. Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
-- Compare eligible recognition options for supported macOS versions, privacy, latency, and quality.
+- ~~Compare eligible recognition options for supported macOS versions, privacy, latency, and quality.~~ Done (2026-12-27): documented in `MD/INTELLIGENCE_PROVIDERS.md`.
+- ~~Keep analysis behind a provider interface.~~ Done (2026-12-27): `RecognitionProvider` protocol in `PhotoTaggerApp/IntelligenceEngine.swift`.
+- ~~Match detected subjects/scenes to existing Photos keywords, preserving exact vocabulary spelling.~~ Done (2026-12-27): `VocabularyMatcher` with unique grouped leaf matching and `unmappedDetections`.
+- ~~Attach confidence and evidence/provenance to every proposal; mark low-confidence results for review.~~ Done (2026-12-27): `ConfidenceLevel`, `SignalProvenance`, and read-only **Intelligence** tab (`⌘3`, `IntelligenceModeView.swift`).
+- Propose titles and captions as editable text (model types `TextProposal` in place; generation and editing land with Phase 5 Review Center).
 - ~~Keep analysis behind a provider interface.~~ Done (2026-12-27).
 - ~~Match detected subjects/scenes to existing Photos keywords, preserving exact vocabulary spelling.~~ Done (2026-12-27).
 - ~~Attach confidence and evidence/provenance to every proposal; mark low-confidence results for review.~~ Done (2026-12-27).
