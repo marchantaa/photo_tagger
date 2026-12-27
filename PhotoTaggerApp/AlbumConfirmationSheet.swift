@@ -35,23 +35,32 @@ struct AlbumConfirmationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Create Album in Photos").font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
 
             LabeledContent("Album name") {
                 TextField("Album name", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFocused)
                     .frame(minWidth: 260)
+                    .accessibilityLabel("Album name")
+                    .accessibilityHint("The name of the Photos album to create")
+                    .accessibilityIdentifier("albumNameField")
             }
 
             Text("\(request.matchCount.formatted()) photo(s) match this filter.")
                 .font(.callout)
+                .accessibilityIdentifier("albumMatchCount")
 
             Text(request.expression.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
+                .accessibilityLabel("Filter: \(request.expression.summary)")
+                .accessibilityIdentifier("albumFilterSummary")
 
             replaceWarning
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("albumReplaceWarning")
 
             Text("Matches are re-checked when you select Create. If the library has changed since the preview, the difference is reported.")
                 .font(.caption)
@@ -62,9 +71,15 @@ struct AlbumConfirmationSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { onCancel() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityHint("Closes without changing Photos")
+                    .accessibilityIdentifier("albumCancelButton")
                 Button(exists == true ? "Replace Album" : "Create") { onCreate(trimmedName) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmedName.isEmpty || model.isCreatingAlbum)
+                    .accessibilityHint(exists == true
+                                       ? "Deletes the existing album with this name and rebuilds it in Photos"
+                                       : "Creates the album in Photos")
+                    .accessibilityIdentifier("albumCreateButton")
             }
         }
         .padding(20)
@@ -89,9 +104,12 @@ struct AlbumConfirmationSheet: View {
     private var replaceWarning: some View {
         switch exists {
         case .some(true):
-            Label("An album named “\(trimmedName)” already exists. It will be deleted and rebuilt with these photos. The photos themselves stay in your library.",
-                  systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            Label {
+                Text("An album named “\(trimmedName)” already exists. It will be deleted and rebuilt with these photos. The photos themselves stay in your library.")
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         case .some(false):
@@ -99,11 +117,14 @@ struct AlbumConfirmationSheet: View {
                 .foregroundStyle(.secondary)
                 .font(.callout)
         case .none:
-            Label(checking
-                  ? "Checking Photos for an album with this name…"
-                  : "If an album with this name already exists, it will be deleted and rebuilt. The photos themselves stay in your library.",
-                  systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+            Label {
+                Text(checking
+                     ? "Checking Photos for an album with this name…"
+                     : "If an album with this name already exists, it will be deleted and rebuilt. The photos themselves stay in your library.")
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }

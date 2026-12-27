@@ -61,7 +61,10 @@ struct FiltersModeView: View {
 
     /// Default album name: the loaded saved filter's name, else the filter's summary.
     private var suggestedAlbumName: String {
-        if let current = savedFilters.current, current.expression == filter { return current.name }
+        // Compare in the draft's normalized form: a saved `.has(x)` loads as `.and([.has(x)])`.
+        if let current = savedFilters.current, FilterDraft(current.expression).expression == filter {
+            return current.name
+        }
         let summary = filter.summary
         return summary.count > 60 ? String(summary.prefix(59)) + "…" : summary
     }
@@ -87,9 +90,13 @@ struct FiltersModeView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if !issues.isEmpty {
-                    Label("Fix the highlighted rows to preview.", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    // Orange only on the icon: orange text is ~2.2:1 on light backgrounds.
+                    Label {
+                        Text("Fix the highlighted rows to preview.").foregroundStyle(.primary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
                 }
             }
 
@@ -105,7 +112,10 @@ struct FiltersModeView: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(isLoading || !issues.isEmpty)
+                .disabled(isLoading || !issues.isEmpty || !model.filtersLibraryState.canPreview)
+                .accessibilityLabel(isLoading ? "Previewing" : "Preview")
+                .accessibilityHint("Counts the photos that match this filter. Nothing in Photos changes.")
+                .accessibilityIdentifier("filtersPreviewButton")
             }
         }
     }
@@ -121,16 +131,69 @@ struct FiltersModeView: View {
             } else if let preview {
                 previewContent(preview)
             } else {
-                ContentUnavailableView(
-                    "Ready to preview",
-                    systemImage: "line.3.horizontal.decrease.circle",
-                    description: Text("Choose a keyword for each condition, then select Preview.")
-                )
+                libraryStateView(model.filtersLibraryState)
             }
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// Placeholder shown before a preview: loading, no library, no keywords, or ready.
+    /// Plain views rather than `ContentUnavailableView`: on macOS that view flattens its content
+    /// and the container's identifier overrides the children's, so the title and message never
+    /// showed up in the accessibility tree under their own identifiers.
+    private func libraryStateView(_ state: FiltersLibraryState) -> some View {
+        VStack(spacing: 10) {
+            Group {
+                if state == .loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: state.systemImage)
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityHidden(true)
+
+            Text(state.title)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("filtersEmptyStateTitle")
+
+            Text(state.message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("filtersEmptyStateMessage")
+
+            if state.offersChooseLibrary {
+                Button("Choose Library…") { model.chooseLibrary() }
+                    .accessibilityHint("Pick the Photos library to read keywords from.")
+                    .accessibilityIdentifier("filtersChooseLibraryButton")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("filtersEmptyState")
+    }
+
+    /// Album creation goes through Photos; say so up front when Photos isn't open.
+    @ViewBuilder
+    private var photosNotRunningNote: some View {
+        if !model.isPhotosRunning {
+            Label("Photos isn't open. Creating an album will open it.", systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Photos isn't open. Creating an album will open it.")
+                .accessibilityIdentifier("photosNotRunningNote")
+        }
     }
 
     /// The shared status line (the same text Tag mode shows), visible once an album action starts:
@@ -146,7 +209,10 @@ struct FiltersModeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.isCreatingAlbum ? "In progress: \(model.status)" : "Status: \(model.status)")
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityIdentifier("statusLabel")
         }
     }
 
@@ -157,6 +223,7 @@ struct FiltersModeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(value.matchCount.formatted()) of \(value.totalCount.formatted()) photos match")
                     .font(.title3.weight(.semibold))
+                    .accessibilityIdentifier("filtersPreviewCount")
                 Text(filter.summary)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -170,7 +237,9 @@ struct FiltersModeView: View {
                         Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
                     }
                     .disabled(model.isCreatingAlbum)
+                    .accessibilityIdentifier("createAlbumButton")
                     .help("Make a Photos album containing every matching photo. You confirm first.")
+                    photosNotRunningNote
                     sampleGrid(value)
                 } else {
                     Label("No photos match this filter.", systemImage: "info.circle")
@@ -180,14 +249,20 @@ struct FiltersModeView: View {
         case .invalidFilter(let issues):
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
-                    Label(issue.message, systemImage: "exclamationmark.triangle")
+                    Label {
+                        Text(issue.message).foregroundStyle(.primary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
                 }
             }
-            .foregroundStyle(.orange)
         case .failure(let failure):
-            Label(failure.message, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            Label {
+                Text(failure.message).foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -213,9 +288,12 @@ struct FiltersModeView: View {
                     }
                     .frame(width: tile, height: tile)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .accessibilityLabel("Matching photo")
                 }
             }
+            // One VoiceOver stop for the whole grid instead of a dozen identical "Matching photo" items.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(value.sampleIDs.count.formatted()) sample matching photos")
+            .accessibilityAddTraits(.isImage)
             if value.matchCount > value.sampleIDs.count {
                 Text("Showing the first \(value.sampleIDs.count.formatted()) of \(value.matchCount.formatted()), oldest first.")
                     .font(.caption)
@@ -240,14 +318,11 @@ struct FiltersModeView: View {
         previewGeneration += 1
         let generation = previewGeneration
         let snapshot = draft
-        let libraryPath = model.libraryPath
         let expression = filter
         isLoading = true
 
         previewTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                PhotosLibraryReader.previewFilter(libraryPath, expression)
-            }.value
+            let result = await model.previewFilter(expression)
             // The library read itself can't be interrupted, so check the result is still
             // wanted: not cancelled, no newer run or edit since, and the draft is unchanged.
             guard !Task.isCancelled, generation == previewGeneration, draft == snapshot else { return }

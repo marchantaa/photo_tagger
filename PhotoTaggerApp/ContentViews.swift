@@ -13,7 +13,10 @@ struct ContentView: View {
     @State private var newKeyword = ""
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
-    @State private var savedFilters = SavedFilterLibrary.makeDefault()
+    // Under `-uiTesting`, a seeded library in a temporary folder; the real file is never touched.
+    @State private var savedFilters = UITestLaunch.current.isEnabled
+        ? UITestLaunch.current.makeSavedFilterLibrary()
+        : SavedFilterLibrary.makeDefault()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,11 +38,35 @@ struct ContentView: View {
         }
         .frame(minWidth: 600, minHeight: 400)
         .onGeometryChange(for: Bool.self) { $0.size.width < 860 } action: { compact = $0 }
+        .onAppear {
+            // UI tests can pin Light Mode for screenshots, whatever the system setting is.
+            if UITestLaunch.current.forcesLightAppearance { NSApp.appearance = NSAppearance(named: .aqua) }
+            if UITestLaunch.current.isEnabled { Self.surfacePanelForUITests() }
+        }
         .task { await model.pollLoop() }
         .task {
             for await note in NotificationCenter.default.notifications(named: .showSection) {
                 if let target = note.object as? AppSection, target.isAvailable { section = target }
             }
+        }
+    }
+
+    /// Under `-uiTesting` only: the production panel is a non-activating floating NSPanel that is
+    /// ordered front without activating the app, which XCTest may not report as a window. Make the
+    /// app a regular, active app and put the panel at a normal level as the key window so XCTest
+    /// can find and drive it. Production launches never call this.
+    private static func surfacePanelForUITests() {
+        DispatchQueue.main.async {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            guard let panel = NSApp.windows.first(where: { $0.title == "Photo Tagger" }) else { return }
+            if let p = panel as? NSPanel {
+                p.isFloatingPanel = false
+                p.becomesKeyOnlyIfNeeded = false
+                p.styleMask.remove(.nonactivatingPanel)
+            }
+            panel.level = .normal
+            panel.makeKeyAndOrderFront(nil)
         }
     }
 }

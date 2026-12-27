@@ -6,3 +6,8 @@ DerivedData/
 
 # macOS Finder metadata
 .DS_Store
+
+relay.sh
+handoff.md
+*.bak
+run-task.sh

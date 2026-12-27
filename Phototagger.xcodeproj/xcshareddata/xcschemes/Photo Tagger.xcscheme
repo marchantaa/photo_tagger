@@ -54,6 +54,16 @@
                ReferencedContainer = "container:Phototagger.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "8F229E6430E0E06C00D76AAF"
+               BuildableName = "Photo TaggerUITests.xctest"
+               ReferencedContainer = "container:Phototagger.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

@@ -21,7 +21,9 @@ struct SavedFiltersSidebar: View {
 
     /// Whether the editor differs from the loaded saved filter (or from a blank filter if none is loaded).
     var isDirty: Bool {
-        if let current = library.current { return draft.expression != current.expression }
+        // Compare in the draft's normalized form: a saved `.has(x)` loads as `.and([.has(x)])`,
+        // which would otherwise read as an unsaved change straight after loading.
+        if let current = library.current { return draft.expression != FilterDraft(current.expression).expression }
         return draft.expression != FilterDraft().expression
     }
 
@@ -120,9 +122,12 @@ struct SavedFiltersSidebar: View {
 
     private func notice(_ text: String, systemImage: String, dismiss: (() -> Void)?) -> some View {
         HStack(alignment: .top, spacing: 4) {
-            Label(text, systemImage: systemImage)
+            Label {
+                Text(text).foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: systemImage).foregroundStyle(.orange)
+            }
                 .font(.caption)
-                .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if let dismiss {
@@ -146,6 +151,7 @@ struct SavedFiltersSidebar: View {
                 description: Text("Build a filter, then choose Save As.")
             )
             .frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityIdentifier("savedFiltersEmptyState")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -188,7 +194,8 @@ struct SavedFiltersSidebar: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .help(missingHelp(missing))
-                            .accessibilityLabel(missingHelp(missing))
+                            .accessibilityLabel("Warning: " + missingHelp(missing))
+                            .accessibilityIdentifier("savedFilterMissingKeywordWarning")
                     }
                 }
             }
@@ -217,11 +224,29 @@ struct SavedFiltersSidebar: View {
         .background(isCurrent ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onTapGesture { requestLoad(filter) }
+        // Keyboard: with full keyboard access, Tab reaches the row and Return/Space loads it.
+        // Not focusable while its inline rename field or delete confirmation is showing.
+        .focusable(renamingID != filter.id && pendingDeleteID != filter.id)
+        .onKeyPress(keys: [.return, .space]) { _ in
+            requestLoad(filter)
+            return .handled
+        }
         .contextMenu { rowActions(filter) }
         // Combine for a single readable row, but keep children reachable while renaming or confirming.
         .accessibilityElement(children: (renamingID == filter.id || pendingDeleteID == filter.id) ? .contain : .combine)
+        .accessibilityLabel(rowAccessibilityLabel(filter, isCurrent: isCurrent, missing: missing))
+        .accessibilityHint(isCurrent ? "Loaded in the editor" : "Loads this filter into the editor")
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { requestLoad(filter) }
+        .accessibilityIdentifier("savedFilterRow.\(filter.name)")
+    }
+
+    /// One sentence VoiceOver reads for a row: name, what it matches, then any state or warning.
+    private func rowAccessibilityLabel(_ filter: SavedFilter, isCurrent: Bool, missing: [String]) -> String {
+        var parts = ["\(filter.name), \(filter.expression.summary)"]
+        if isCurrent && isDirty { parts.append("Unsaved changes") }
+        if !missing.isEmpty { parts.append("Warning: " + missingHelp(missing)) }
+        return parts.joined(separator: ". ")
     }
 
     private func missingHelp(_ missing: [String]) -> String {

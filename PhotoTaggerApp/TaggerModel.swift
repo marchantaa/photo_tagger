@@ -33,24 +33,55 @@ final class TaggerModel: ObservableObject {
     @Published private(set) var selCounts: [String: Int] = [:]
     @Published private(set) var thumbs: [NSImage] = []
     @Published private(set) var library: LibrarySnapshot?
-    @Published private(set) var recent: [String] = UserDefaults.standard.stringArray(forKey: "recent") ?? []
-    @Published private(set) var extraKeywords: [String] = UserDefaults.standard.stringArray(forKey: "extraKeywords") ?? []
+    @Published private(set) var recent: [String]
+    @Published private(set) var extraKeywords: [String]
     @Published private(set) var undoStack: [UndoStep] = []
     @Published var status: String = ""
-    @Published var libraryPath: String = UserDefaults.standard.string(forKey: "libraryPath") ?? defaultLibraryPath {
-        didSet { UserDefaults.standard.set(libraryPath, forKey: "libraryPath") }
+    @Published var libraryPath: String {
+        didSet { defaults.set(libraryPath, forKey: "libraryPath") }
     }
 
     /// True while "Create Album in Photos…" runs, so the action can't be started twice.
     @Published private(set) var isCreatingAlbum = false
 
+    /// True once the first library read has finished, successfully or not (Filters loading state).
+    @Published private(set) var hasAttemptedLibraryRead = false
+    /// The reader's error from the most recent failed library read; nil after a good read.
+    @Published private(set) var libraryReadError: String?
+    /// Whether Photos was running at the last selection poll.
+    @Published private(set) var isPhotosRunning: Bool
+
     private var busy = false
     private let thumbnailLoader = ThumbnailLoader()
     private let albums: AlbumBuilder
+    /// Where settings (recent tags, extra keywords, library path) are kept. A throwaway suite
+    /// under `-uiTesting`, so UI tests never read or change the user's real settings.
+    private let defaults: UserDefaults
+    /// Set when launched with `-uiTesting`: Photos and the library database are replaced by
+    /// in-memory fakes, so nothing launches Photos, runs AppleScript or reads the real library.
+    let uiTest: UITestLaunch?
 
     /// `scripting` is the album-writing seam; tests pass a recorder so nothing reaches Photos.
-    init(scripting: any PhotosScripting = LivePhotosScripting()) {
-        albums = AlbumBuilder(scripting: scripting)
+    /// With no `scripting`, the live osascript seam is used, or a fake under `-uiTesting`.
+    init(scripting: (any PhotosScripting)? = nil, launch: UITestLaunch = .current) {
+        let testing = launch.isEnabled ? launch : nil
+        let store: UserDefaults
+        if testing != nil, let suite = UserDefaults(suiteName: UITestLaunch.defaultsSuite) {
+            suite.removePersistentDomain(forName: UITestLaunch.defaultsSuite)
+            store = suite
+        } else {
+            store = .standard
+        }
+        uiTest = testing
+        defaults = store
+        recent = store.stringArray(forKey: "recent") ?? []
+        extraKeywords = store.stringArray(forKey: "extraKeywords") ?? []
+        libraryPath = testing?.libraryPath ?? store.string(forKey: "libraryPath") ?? defaultLibraryPath
+        isPhotosRunning = testing?.photosRunning
+            ?? !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+        let fallback: any PhotosScripting
+        if testing != nil { fallback = UITestPhotosScripting() } else { fallback = LivePhotosScripting() }
+        albums = AlbumBuilder(scripting: scripting ?? fallback)
     }
 
     var allKeywords: [String] {
@@ -75,6 +106,12 @@ final class TaggerModel: ObservableObject {
     }
 
     func libraryCount(_ kw: String) -> Int? { library?.counts[kw] }
+
+    /// Empty/loading state for Filters mode.
+    var filtersLibraryState: FiltersLibraryState {
+        .make(keywordCount: library?.counts.count, hasAttemptedRead: hasAttemptedLibraryRead,
+              lastError: libraryReadError)
+    }
     func onlyCount(_ kw: String) -> Int { library?.onlyCounts[kw] ?? 0 }
 
     // MARK: Loops
@@ -96,8 +133,12 @@ final class TaggerModel: ObservableObject {
 
     // MARK: Selection
 
+    /// UI tests: set once a (fake) album build has run, because a real build launches Photos.
+    private var uiTestLaunchedPhotos = false
+
     private var photosRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+        if let uiTest { return uiTest.photosRunning || uiTestLaunchedPhotos }
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
     }
 
     private func setItems(_ new: [SelectedItem]) {
@@ -110,9 +151,16 @@ final class TaggerModel: ObservableObject {
     }
 
     private func fetchSelection() async {
-        guard photosRunning else {
+        let running = photosRunning
+        if running != isPhotosRunning { isPhotosRunning = running }
+        guard running else {
             setItems([])
             status = "Open Photos and select some photos."
+            return
+        }
+        // UI tests: Photos is "running" with nothing selected; never run AppleScript.
+        if uiTest != nil {
+            setItems([])
             return
         }
         let (out, err) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionScript, timeout: 10)
@@ -197,12 +245,16 @@ final class TaggerModel: ObservableObject {
         guard !kw.isEmpty else { return }
         if !allKeywords.contains(kw) {
             extraKeywords.append(kw)
-            UserDefaults.standard.set(extraKeywords, forKey: "extraKeywords")
+            defaults.set(extraKeywords, forKey: "extraKeywords")
         }
         if state(of: kw) != .all { await toggle(kw) }
     }
 
     private func apply(_ updates: [(String, [String])]) async -> Bool {
+        if uiTest != nil {
+            status = "UI testing: Photos isn't changed."
+            return false
+        }
         var src = "tell application \"Photos\"\n"
         for (id, kws) in updates {
             let list = kws.map(PhotosAutomation.asQuote).joined(separator: ", ")
@@ -228,12 +280,12 @@ final class TaggerModel: ObservableObject {
         recent.removeAll { $0 == kw }
         recent.insert(kw, at: 0)
         if recent.count > recentLimit { recent = Array(recent.prefix(recentLimit)) }
-        UserDefaults.standard.set(recent, forKey: "recent")
+        defaults.set(recent, forKey: "recent")
     }
 
     func clearRecent() {
         recent = []
-        UserDefaults.standard.set(recent, forKey: "recent")
+        defaults.set(recent, forKey: "recent")
     }
 
     private func umbrellaOf(_ kw: String) -> String? {
@@ -246,7 +298,13 @@ final class TaggerModel: ObservableObject {
 
     func refreshLibrary() async {
         let path = libraryPath
-        let (snap, err) = await Task.detached { PhotosLibraryReader.readLibrary(path) }.value
+        let read: (LibrarySnapshot?, String)
+        if let uiTest {
+            read = uiTest.librarySnapshot()
+        } else {
+            read = await Task.detached { PhotosLibraryReader.readLibrary(path) }.value
+        }
+        let (snap, err) = read
         if let snap {
             library = snap
             // Drop "extra" keywords that now exist in the library
@@ -254,12 +312,15 @@ final class TaggerModel: ObservableObject {
             let pruned = extraKeywords.filter { !known.contains($0) }
             if pruned != extraKeywords {
                 extraKeywords = pruned
-                UserDefaults.standard.set(pruned, forKey: "extraKeywords")
+                defaults.set(pruned, forKey: "extraKeywords")
             }
+            libraryReadError = nil
             if status.hasPrefix("Couldn't read library") { status = "" }
         } else {
+            libraryReadError = err
             status = "Couldn't read library (\(err)). Using the built-in keyword list. Gear menu › Choose Library…"
         }
+        hasAttemptedLibraryRead = true
     }
 
     private func scheduleLibraryRefresh() {
@@ -270,6 +331,11 @@ final class TaggerModel: ObservableObject {
     }
 
     func chooseLibrary() {
+        // UI tests must not open a modal panel or point the app at a real library.
+        guard uiTest == nil else {
+            status = "UI testing: choosing a library is disabled."
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = "Choose your Photos library"
         panel.canChooseFiles = true
@@ -288,7 +354,12 @@ final class TaggerModel: ObservableObject {
     func buildQueue(for kw: String) async {
         let path = libraryPath
         status = "Building work queue for “\(kw)”…"
-        let uuids = await Task.detached { PhotosLibraryReader.onlyKeywordUUIDs(path, kw) }.value
+        let uuids: [String]
+        if uiTest != nil {
+            uuids = []
+        } else {
+            uuids = await Task.detached { PhotosLibraryReader.onlyKeywordUUIDs(path, kw) }.value
+        }
         guard !uuids.isEmpty else {
             status = "No photos have only “\(kw)”. Nothing to queue."
             return
@@ -332,7 +403,12 @@ final class TaggerModel: ObservableObject {
 
         status = "Checking the library for “\(name)”…"
         let path = libraryPath
-        let fresh = await Task.detached { PhotosLibraryReader.matchingUUIDs(path, filter) }.value
+        let fresh: FilterMatchResult
+        if let uiTest {
+            fresh = uiTest.matches(filter, keepAtMost: .max)
+        } else {
+            fresh = await Task.detached { PhotosLibraryReader.matchingUUIDs(path, filter) }.value
+        }
         let matches: FilterMatches
         switch fresh {
         case .success(let m): matches = m
@@ -351,6 +427,7 @@ final class TaggerModel: ObservableObject {
         }
 
         status = AlbumStatus.progressMessage(name: name, added: 0, total: matches.uuids.count)
+        if uiTest != nil { uiTestLaunchedPhotos = true }
         let result = await albums.build(name: name, uuids: matches.uuids) { added, total in
             await MainActor.run { self.status = AlbumStatus.progressMessage(name: name, added: added, total: total) }
         }
@@ -365,11 +442,149 @@ final class TaggerModel: ObservableObject {
         }
     }
 
+    // MARK: Filter preview
+
+    /// Read-only preview of `filter` against the current library (an in-memory one under `-uiTesting`).
+    func previewFilter(_ filter: FilterExpression) async -> FilterPreviewResult {
+        if let uiTest { return uiTest.preview(filter) }
+        let path = libraryPath
+        return await Task.detached(priority: .userInitiated) {
+            PhotosLibraryReader.previewFilter(path, filter)
+        }.value
+    }
+
     // MARK: Thumbnails
 
     /// Thumbnail for a selection item id or a bare asset UUID, from the current library.
     func thumbnail(for id: String) -> NSImage? {
-        thumbnailLoader.thumbnail(for: id, libraryPath: libraryPath)
+        guard uiTest == nil else { return nil }
+        return thumbnailLoader.thumbnail(for: id, libraryPath: libraryPath)
     }
 
+}
+
+// MARK: - UI testing ------------------------------------------------------------------
+//
+// Launch with `-uiTesting YES` (optionally `-uiScenario <name>` and `-uiAppearance light`) to run
+// against fakes: no Photos launch, no AppleScript, no real library read, settings in a throwaway
+// defaults suite, and saved filters in a fresh temporary folder. Used by the XCUITest target.
+
+nonisolated enum UIScenario: String, Sendable, CaseIterable {
+    /// The library path doesn't exist, so the library read fails.
+    case badLibraryPath
+    /// The library reads fine but has no keywords.
+    case noKeywords
+    /// Photos isn't running.
+    case photosNotRunning
+    /// A saved filter uses a keyword that isn't in the library.
+    case missingKeywordWarning
+}
+
+nonisolated struct UITestLaunch: Sendable, Equatable {
+    static let flag = "-uiTesting"
+    static let scenarioFlag = "-uiScenario"
+    static let appearanceFlag = "-uiAppearance"
+    static let defaultsSuite = "PhotoTagger.UITests"
+    /// A path that never exists, so nothing real is ever read.
+    static let missingLibraryPath = "/nonexistent/PhotoTagger-UITest.photoslibrary"
+    static let current = UITestLaunch(arguments: ProcessInfo.processInfo.arguments)
+
+    var isEnabled: Bool
+    var scenario: UIScenario?
+    var forcesLightAppearance: Bool
+
+    init(arguments: [String]) {
+        func value(after flag: String) -> String? {
+            guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+            return arguments[i + 1]
+        }
+        let enabledValue = value(after: Self.flag)?.lowercased()
+        isEnabled = arguments.contains(Self.flag)
+            && enabledValue != "no" && enabledValue != "0" && enabledValue != "false"
+        scenario = isEnabled ? value(after: Self.scenarioFlag).flatMap(UIScenario.init(rawValue:)) : nil
+        forcesLightAppearance = isEnabled && value(after: Self.appearanceFlag)?.lowercased() == "light"
+    }
+
+    var photosRunning: Bool { scenario != .photosNotRunning }
+    var libraryPath: String { Self.missingLibraryPath }
+
+    /// The in-memory library: asset UUID and its keywords, oldest first.
+    var assets: [(uuid: String, keywords: Set<String>)] {
+        switch scenario {
+        case .badLibraryPath:
+            return []
+        case .noKeywords:
+            return (1...3).map { (uuid: "UITEST-ASSET-\($0)", keywords: Set<String>()) }
+        default:
+            return [
+                (uuid: "UITEST-ASSET-1", keywords: ["Sports - Football", "BYU"]),
+                (uuid: "UITEST-ASSET-2", keywords: ["Sports - Football"]),
+                (uuid: "UITEST-ASSET-3", keywords: ["BYU"]),
+                (uuid: "UITEST-ASSET-4", keywords: ["Funny"]),
+                (uuid: "UITEST-ASSET-5", keywords: []),
+            ]
+        }
+    }
+
+    /// Same shape as `PhotosLibraryReader.readLibrary`. `badLibraryPath` really asks the reader
+    /// to open the missing path, so the failure text is the reader's own.
+    func librarySnapshot() -> (LibrarySnapshot?, String) {
+        if scenario == .badLibraryPath { return PhotosLibraryReader.readLibrary(libraryPath) }
+        var counts: [String: Int] = [:]
+        var only: [String: Int] = [:]
+        for a in assets {
+            for k in a.keywords { counts[k, default: 0] += 1 }
+            if a.keywords.count == 1, let k = a.keywords.first { only[k, default: 0] += 1 }
+        }
+        return (LibrarySnapshot(counts: counts, onlyCounts: only), "")
+    }
+
+    func matches(_ filter: FilterExpression, keepAtMost: Int) -> FilterMatchResult {
+        let issues = filter.validate()
+        guard issues.isEmpty else { return .invalidFilter(issues) }
+        if scenario == .badLibraryPath { return .failure(.libraryNotFound) }
+        let hits = assets.filter { filter.matches($0.keywords) }
+        return .success(FilterMatches(matchCount: hits.count, totalCount: assets.count,
+                                      uuids: hits.prefix(keepAtMost).map { $0.uuid }))
+    }
+
+    func preview(_ filter: FilterExpression) -> FilterPreviewResult {
+        switch matches(filter, keepAtMost: 12) {
+        case .success(let m):
+            return .success(FilterPreview(matchCount: m.matchCount, totalCount: m.totalCount, sampleIDs: m.uuids))
+        case .invalidFilter(let issues): return .invalidFilter(issues)
+        case .failure(let f): return .failure(f)
+        }
+    }
+
+    /// Saved filters the UI tests start with.
+    var seededFilters: [SavedFilter] {
+        let base = Date(timeIntervalSinceReferenceDate: 0)
+        var filters = [SavedFilter(name: "Football", expression: .has("Sports - Football"), createdAt: base)]
+        if scenario == .missingKeywordWarning {
+            filters.append(SavedFilter(name: "Retired keyword",
+                                       expression: .and([.has("BYU"), .has("Retired Keyword")]),
+                                       createdAt: base.addingTimeInterval(1)))
+        }
+        return filters
+    }
+
+    /// A saved filter library in a fresh temporary folder, seeded with `seededFilters`.
+    /// The user's real saved filters file is never opened.
+    @MainActor
+    func makeSavedFilterLibrary() -> SavedFilterLibrary {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoTaggerUITests-\(UUID().uuidString)", isDirectory: true)
+        let store = SavedFilterStore(fileURL: folder.appendingPathComponent(SavedFilterStore.fileName))
+        try? store.save(seededFilters)
+        return SavedFilterLibrary(store: store)
+    }
+}
+
+/// Album scripting for UI tests: answers like Photos would ("no such album", then "ok") without
+/// running osascript, so album creation can be exercised end to end with nothing written.
+nonisolated struct UITestPhotosScripting: PhotosScripting {
+    func run(_ source: String, timeout: Double) async -> (out: String, err: String) {
+        source.contains("exists album") && source.contains(") as text") ? ("false", "") : ("ok", "")
+    }
 }

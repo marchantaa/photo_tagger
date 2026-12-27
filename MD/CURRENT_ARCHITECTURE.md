@@ -14,7 +14,16 @@ The current project is a macOS app with one application target and one shared `P
 | `PhotoTaggerApp/TaggerModel.swift` | Domain structs, `TaggerModel`, selection polling, tagging, undo, work queue coordination, and thumbnail cache. |
 | `PhotoTaggerApp/PhotosLibraryReader.swift` | Read-only SQLite access for keyword counts and one-keyword-only work queue candidates. |
 | `PhotoTaggerApp/PhotosAutomation.swift` | AppleScript process execution, selection parsing, and Photos error mapping. The model uses it for selection, metadata writes, and queue album operations. |
-| `PhotoTaggerApp/ContentViews.swift` | Main content, keyword grid, current-tag chips, flow layout, and keyword buttons. |
+| `PhotoTaggerApp/ContentViews.swift` | Root `ContentView`: section navigation, the poll loop, and the state that survives mode switches (Tag text, Filters draft, preview, saved filters). |
+| `PhotoTaggerApp/AppNavigation.swift` | `AppSection`, the Tag/Filters nav bar, and the Go menu (⌘1/⌘2). |
+| `PhotoTaggerApp/KeywordPanelView.swift`, `KeywordViews.swift` | Tag mode: keyword grid, current-tag chips, flow layout, and keyword buttons. |
+| `PhotoTaggerApp/SmartFilter.swift` | `FilterExpression`, validation, summaries, and preview result types. |
+| `PhotoTaggerApp/FilterDraft.swift` | Editable group/condition tree behind the builder, with per-node issues. |
+| `PhotoTaggerApp/FiltersModeView.swift` | Filters mode: builder, preview pane, sample grid, and the empty/loading states. |
+| `PhotoTaggerApp/FiltersLibraryState.swift` | Pure state for Filters empty and loading views (loading, library unreadable, no keywords, ready). |
+| `PhotoTaggerApp/SavedFilterStore.swift`, `SavedFilterLibrary.swift`, `SavedFiltersSidebar.swift` | App-owned JSON persistence, the list model, and the sidebar for saved filters. |
+| `PhotoTaggerApp/AlbumBuilder.swift`, `AlbumConfirmationSheet.swift` | Album creation behind the `PhotosScripting` seam and its confirmation sheet. |
+| `PhotoTaggerApp/ThumbnailLoader.swift` | Thumbnail lookup from library derivatives. |
 
 ## Data flow
 
@@ -37,7 +46,8 @@ The current project is a macOS app with one application target and one shared `P
 
 ## Current limitations and cautions
 
-- Filtering is a substring search on keyword names, not a predicate over photos. There is no AND/OR/NOT builder or missing-keyword query UI.
+- Tag mode's Filter field is a substring search on keyword names. Photo predicates (all/any/none/not-all groups of has/missing keyword conditions) live in Filters mode, which reads the library read-only. Its only write is the user-confirmed "Create Album in Photos…".
+- Filters mode shows a loading state until the first library read finishes, and an empty state with "Choose Library…" when the library can't be read or has no keywords. If a library was read earlier, a later failed refresh keeps the old keywords, and this includes choosing a new library that can't be read.
 - Undo history is in memory and applies to keyword changes; it does not survive relaunch.
 - Keyword writes and queue album operations are performed through AppleScript. SQLite access is read-only, but the app does change Photos metadata when the user tags photos and creates/replaces queue albums when asked.
 - There is no AI analysis, generated title/caption, review queue, durable processing state, or dashboard.
