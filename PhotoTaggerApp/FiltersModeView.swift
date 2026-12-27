@@ -104,9 +104,7 @@ struct FiltersModeView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if value.matchCount > 0 {
-                    Text("Sample IDs: \(value.sampleIDs.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    sampleGrid(value)
                 } else {
                     Label("No photos match this filter.", systemImage: "info.circle")
                         .foregroundStyle(.secondary)
@@ -123,6 +121,39 @@ struct FiltersModeView: View {
             Label(failure.message, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Thumbnails of the sample matches. Photos with no local preview image get a placeholder tile.
+    private func sampleGrid(_ value: FilterPreview) -> some View {
+        let tile: CGFloat = 72
+        return VStack(alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile), spacing: 6)],
+                      alignment: .leading, spacing: 6) {
+                ForEach(value.sampleIDs, id: \.self) { id in
+                    Group {
+                        if let img = model.thumbnail(for: id) {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: "photo")
+                                .font(.title2)
+                                .foregroundStyle(.tertiary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.quaternary.opacity(0.5))
+                        }
+                    }
+                    .frame(width: tile, height: tile)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .accessibilityLabel("Matching photo")
+                }
+            }
+            if value.matchCount > value.sampleIDs.count {
+                Text("Showing the first \(value.sampleIDs.count.formatted()) of \(value.matchCount.formatted()), oldest first.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

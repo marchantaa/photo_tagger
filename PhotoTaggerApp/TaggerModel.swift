@@ -42,7 +42,7 @@ final class TaggerModel: ObservableObject {
     }
 
     private var busy = false
-    private var thumbCache: [String: NSImage] = [:]
+    private let thumbnailLoader = ThumbnailLoader()
 
     var allKeywords: [String] {
         let base = library.map { Array($0.counts.keys) } ?? fallbackKeywords
@@ -325,25 +325,9 @@ final class TaggerModel: ObservableObject {
 
     // MARK: Thumbnails
 
-    private func thumbnail(for id: String) -> NSImage? {
-        if let img = thumbCache[id] { return img }
-        let uuid = String(id.split(separator: "/").first ?? "")
-        guard let c = uuid.first else { return nil }
-        let base = libraryPath + "/resources/derivatives/"
-        let candidates = [
-            "\(c)/\(uuid)_1_105_c.jpeg", "\(c)/\(uuid)_1_102_o.jpeg", "\(c)/\(uuid)_1_100_o.jpeg",
-            "\(c)/\(uuid)_1_102_a.jpeg", "\(c)/\(uuid)_4_5005_c.jpeg", "masters/\(c)/\(uuid)_4_5005_c.jpeg",
-        ]
-        for rel in candidates {
-            let p = base + rel
-            if FileManager.default.fileExists(atPath: p), let img = NSImage(contentsOfFile: p) {
-                if thumbCache.count > 300 { thumbCache.removeAll() }
-                thumbCache[id] = img
-                return img
-            }
-        }
-        return nil
+    /// Thumbnail for a selection item id or a bare asset UUID, from the current library.
+    func thumbnail(for id: String) -> NSImage? {
+        thumbnailLoader.thumbnail(for: id, libraryPath: libraryPath)
     }
-
 
 }
