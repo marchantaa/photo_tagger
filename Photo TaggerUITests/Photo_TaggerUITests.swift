@@ -214,10 +214,11 @@ final class Photo_TaggerUITests: XCTestCase {
     }
 
     /// Best-effort screenshot of the panel (whichever accessibility type XCTest gives it, else the
-    /// whole screen). The screenshot is evidence, not an assertion: XCTest can fail to create the
-    /// image (no screen-recording permission, headless host), and that must not fail the test, so
-    /// any issue recorded while capturing is expected and non-strict.
+    /// whole screen). Opt-in via `PHOTOTAGGER_UI_SCREENSHOTS=1` because macOS screen-capture
+    /// calls on `@MainActor` can fail without Screen Recording permission and stall `tearDown`.
     private func attachScreenshot(named name: String) {
+        let flag = ProcessInfo.processInfo.environment["PHOTOTAGGER_UI_SCREENSHOTS"]?.lowercased()
+        guard flag == "1" || flag == "yes" || flag == "true" else { return }
         let options = XCTExpectedFailure.Options()
         options.isStrict = false
         XCTExpectFailure("Screenshot capture is best-effort and may fail on this host", options: options) {
