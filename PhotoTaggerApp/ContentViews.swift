@@ -14,6 +14,9 @@ struct ContentView: View {
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
     @State private var reviewStore = ReviewBatchStore()
+    @State private var personalization = UITestLaunch.current.isEnabled
+        ? PersonalizationStore(fileURL: nil)
+        : PersonalizationStore.makeDefault()
     // Under `-uiTesting`, a seeded library in a temporary folder; the real file is never touched.
     @State private var savedFilters = UITestLaunch.current.isEnabled
         ? UITestLaunch.current.makeSavedFilterLibrary()
@@ -38,12 +41,12 @@ struct ContentView: View {
                     onSwitchToTag: { section = .tag }
                 )
             case .intelligence:
-                IntelligenceModeView { proposals in
+                IntelligenceModeView(personalization: personalization) { proposals in
                     reviewStore.loadProposals(proposals, currentItems: model.items)
                     section = .review
                 }
             case .review:
-                ReviewCenterView(store: reviewStore) {
+                ReviewCenterView(store: reviewStore, personalization: personalization) {
                     section = .intelligence
                 }
             case .dashboard:
@@ -52,6 +55,8 @@ struct ContentView: View {
                     onOpenIntelligence: { section = .intelligence },
                     onOpenReview: { section = .review }
                 )
+            case .settings:
+                SettingsView(personalization: personalization)
             default:
                 // Tag is also the fallback for sections that aren't available yet.
                 KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)

@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 7: Personalization & Settings
+
+- `PhotoTaggerApp/PersonalizationStore.swift`: added app-owned JSON store (`Application Support/<bundle id>/Personalization.json`, in-memory under `-uiTesting`), `LearnedSignal` with conservative clamped confidence deltas (`+0.08` per net accept up to `+0.20`, `-0.08` per net reject down to `-0.25`) and plain-English explanations, `recordReviewOutcomes(for:outcomes:)` learning only from applied Review items, `apply(to:)`, `setEnabled(_:)`, `removeSignal(id:)`, and `reset()`.
+- `PhotoTaggerApp/SettingsView.swift`: added enable/disable toggle, explanation, inspectable learned signals list with per-signal delete, and inline **Reset…** confirmation.
+- `PhotoTaggerApp/AppNavigation.swift`, `ContentViews.swift`, `IntelligenceModeView.swift`, `ReviewCenterView.swift`: enabled **Settings (`⌘6`)** (all six tabs are now live), owned `PersonalizationStore` in `ContentView`, applied learned adjustments in Intelligence, and recorded applied Review decisions.
+- `PhotoTaggerTests/PersonalizationTests.swift`: added unit tests for clamping, relaunch persistence, disable/pause, reset, and applied-only learning.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`. All 7 roadmap phases are complete.
+
 ## 2026-12-27 — Phase 6: Processing Dashboard
 
 - `PhotoTaggerApp/DashboardView.swift`: added `DashboardSnapshot.make(selectedIDs:reviewItems:)` deriving live, reconciled totals straight from Photos selection and `ReviewBatchStore` (`In Scope`, `Not Processed`, `Pending Review`, `Applied`, `Skipped`, `Failed`), `FailureCategory` distinguishing **Media unavailable** from **Analysis / apply error**, metric grid, action row (**Open Intelligence**, **Open Review**, **Retry Failed**, **Clear Batch**), and **Needs Attention** failure list.

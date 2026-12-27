@@ -85,12 +85,12 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 7 — Personalization
 
-**Status: Planned**
+**Status: Complete (2026-12-27).**
 
-- Use accepted and corrected suggestions to improve future matching.
-- Explain what signal was learned and how it affects proposals.
-- Provide disable, inspect, and reset controls.
-- Keep learned state app-owned and separate from Photos originals and database internals.
+- ~~Use accepted and corrected suggestions to improve future matching.~~ Done (`PersonalizationStore.apply(to:)` and `recordReviewOutcomes`).
+- ~~Explain what signal was learned and how it affects proposals.~~ Done (`LearnedSignal.explanation` in **Settings** and provenance notes in **Intelligence**).
+- ~~Provide disable, inspect, and reset controls.~~ Done (`SettingsView.swift`, `⌘6`).
+- ~~Keep learned state app-owned and separate from Photos originals and database internals.~~ Done (`Application Support/<bundle id>/Personalization.json`). Verified on the host (`PhotoTaggerTests` and `Photo TaggerUITests` passing).
 
 **Exit criteria:** personalization is controllable, explainable, and removable.
 

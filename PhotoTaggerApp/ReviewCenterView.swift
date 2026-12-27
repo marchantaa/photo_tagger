@@ -9,6 +9,7 @@ import SwiftUI
 struct ReviewCenterView: View {
     @EnvironmentObject private var model: TaggerModel
     let store: ReviewBatchStore
+    var personalization: PersonalizationStore? = nil
     var onOpenIntelligence: (() -> Void)? = nil
 
     @State private var showingConfirm = false
@@ -189,6 +190,7 @@ struct ReviewCenterView: View {
             default: break
             }
         }
+        personalization?.recordReviewOutcomes(for: store.items, outcomes: outcomes)
         if failed == 0 {
             applySummary = "Applied keywords to \(applied) \(applied == 1 ? "photo" : "photos"). Use Undo in Tag mode to revert."
         } else {

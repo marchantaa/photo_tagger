@@ -9,6 +9,7 @@ import SwiftUI
 
 struct IntelligenceModeView: View {
     @EnvironmentObject private var model: TaggerModel
+    var personalization: PersonalizationStore? = nil
     var onSendToReview: (([PhotoAnalysisProposal]) -> Void)? = nil
     @State private var proposals: [PhotoAnalysisProposal] = []
     @State private var failures: [String: String] = [:]
@@ -178,7 +179,8 @@ struct IntelligenceModeView: View {
             for input in inputs {
                 if Task.isCancelled { return }
                 do {
-                    let proposal = try await engine.analyze(input, vocabulary: vocabulary)
+                    let rawProposal = try await engine.analyze(input, vocabulary: vocabulary)
+                    let proposal = personalization?.apply(to: rawProposal) ?? rawProposal
                     newProposals.append(proposal)
                 } catch let error as RecognitionError {
                     newFailures[input.assetID] = error.message

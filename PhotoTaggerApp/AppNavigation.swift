@@ -31,10 +31,8 @@ enum AppSection: CaseIterable, Identifiable {
         }
     }
 
-    /// Tag, Filters, Intelligence, Review Center, and Processing Dashboard are operational.
-    var isAvailable: Bool {
-        self == .tag || self == .filters || self == .intelligence || self == .review || self == .dashboard
-    }
+    /// All six top-level sections are now operational.
+    var isAvailable: Bool { true }
 
     /// ⌘1…⌘n for available sections.
     var shortcut: KeyEquivalent? {
@@ -44,7 +42,7 @@ enum AppSection: CaseIterable, Identifiable {
         case .intelligence: "3"
         case .review: "4"
         case .dashboard: "5"
-        default: nil
+        case .settings: "6"
         }
     }
 
