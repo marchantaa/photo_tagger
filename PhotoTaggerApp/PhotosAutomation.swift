@@ -7,7 +7,7 @@ enum PhotosAutomation {
 
     /// Runs an AppleScript. If Photos doesn't answer within `timeout` seconds the request is
     /// cancelled and err = "TIMEOUT", so one slow answer can never freeze the app.
-    static func runOSA(_ source: String, timeout: Double = 6) async -> (String, String) {
+    nonisolated static func runOSA(_ source: String, timeout: Double = 6) async -> (String, String) {
         await Task.detached {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -36,7 +36,7 @@ enum PhotosAutomation {
         }.value
     }
 
-    static func asQuote(_ s: String) -> String {
+    nonisolated static func asQuote(_ s: String) -> String {
         "\"" + s.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
@@ -51,7 +51,7 @@ enum PhotosAutomation {
         }
     }
 
-    static func friendlyError(_ err: String) -> String {
+    nonisolated static func friendlyError(_ err: String) -> String {
         if err == "TIMEOUT" {
             return "Photos isn't responding (it may be busy syncing or analyzing). Retrying…"
         }

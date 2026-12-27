@@ -106,6 +106,23 @@ nonisolated enum PhotosLibraryReader {
     /// Read-only. Returns `.invalidFilter` or `.failure` instead of a preview when it can't run,
     /// so a real zero-match result (`.success` with `matchCount == 0`) is unambiguous.
     static func previewFilter(_ lib: String, _ filter: FilterExpression, sampleLimit: Int = 12) -> FilterPreviewResult {
+        switch evaluate(lib, filter, keepAtMost: sampleLimit) {
+        case .success(let m):
+            return .success(FilterPreview(matchCount: m.matchCount, totalCount: m.totalCount, sampleIDs: m.uuids))
+        case .invalidFilter(let issues): return .invalidFilter(issues)
+        case .failure(let f): return .failure(f)
+        }
+    }
+
+    /// Every matching photo's UUID, oldest first, for acting on a filter (album creation).
+    /// Read fresh at confirm time so the album reflects the library now, not the old preview.
+    static func matchingUUIDs(_ lib: String, _ filter: FilterExpression) -> FilterMatchResult {
+        evaluate(lib, filter, keepAtMost: .max)
+    }
+
+    /// Shared evaluation for `previewFilter` and `matchingUUIDs`. Keeps up to `keepAtMost`
+    /// non-empty UUIDs; `matchCount` counts every match, including assets without a UUID.
+    private static func evaluate(_ lib: String, _ filter: FilterExpression, keepAtMost: Int) -> FilterMatchResult {
         let issues = filter.validate()
         guard issues.isEmpty else { return .invalidFilter(issues) }
         // A missing library folder is a different problem from one we can't open (permissions, lock).
@@ -132,14 +149,14 @@ nonisolated enum PhotosLibraryReader {
         }
 
         var matched = 0
-        var samples: [String] = []
+        var kept: [String] = []
         for a in assets where a.count == 2 {
             if filter.matches(keywordsByAsset[a[0]] ?? []) {
                 matched += 1
-                if samples.count < sampleLimit, !a[1].isEmpty { samples.append(a[1]) }
+                if kept.count < keepAtMost, !a[1].isEmpty { kept.append(a[1]) }
             }
         }
-        return .success(FilterPreview(matchCount: matched, totalCount: assets.count, sampleIDs: samples))
+        return .success(FilterMatches(matchCount: matched, totalCount: assets.count, uuids: kept))
     }
 
     static func onlyKeywordUUIDs(_ lib: String, _ kw: String) -> [String] {

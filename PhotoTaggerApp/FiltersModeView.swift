@@ -11,6 +11,10 @@ struct FiltersModeView: View {
     // a preview that finishes for an older filter is discarded instead of overwriting the UI.
     @State private var previewTask: Task<Void, Never>?
     @State private var previewGeneration = 0
+    /// Non-nil while the "Create Album in Photos…" confirmation sheet is open.
+    @State private var albumRequest: AlbumRequest?
+    /// Shows the shared status line under the preview once an album action has started.
+    @State private var showAlbumStatus = false
 
     private var filter: FilterExpression { draft.expression }
 
@@ -36,7 +40,30 @@ struct FiltersModeView: View {
                 .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(16)
-        .onChange(of: draft) { invalidatePreview() }
+        .onChange(of: draft) {
+            invalidatePreview()
+            if !model.isCreatingAlbum { showAlbumStatus = false }
+        }
+        .sheet(item: $albumRequest) { request in
+            AlbumConfirmationSheet(request: request) { name in
+                albumRequest = nil
+                showAlbumStatus = true
+                Task {
+                    await model.createAlbum(named: name, filter: request.expression,
+                                            previewedCount: request.matchCount)
+                }
+            } onCancel: {
+                albumRequest = nil
+            }
+            .environmentObject(model)
+        }
+    }
+
+    /// Default album name: the loaded saved filter's name, else the filter's summary.
+    private var suggestedAlbumName: String {
+        if let current = savedFilters.current, current.expression == filter { return current.name }
+        let summary = filter.summary
+        return summary.count > 60 ? String(summary.prefix(59)) + "…" : summary
     }
 
     private var editor: some View {
@@ -87,6 +114,8 @@ struct FiltersModeView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Preview").font(.title2.bold())
 
+            albumStatusLine
+
             if isLoading {
                 ProgressView("Checking the Photos library…")
             } else if let preview {
@@ -104,6 +133,23 @@ struct FiltersModeView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    /// The shared status line (the same text Tag mode shows), visible once an album action starts:
+    /// progress while it runs, then the result with any partial-failure counts.
+    @ViewBuilder
+    private var albumStatusLine: some View {
+        if showAlbumStatus || model.isCreatingAlbum, !model.status.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if model.isCreatingAlbum { ProgressView().controlSize(.small) }
+                Text(model.status)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     @ViewBuilder
     private func previewContent(_ result: FilterPreviewResult) -> some View {
         switch result {
@@ -116,6 +162,15 @@ struct FiltersModeView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if value.matchCount > 0 {
+                    Button {
+                        albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
+                                                    matchCount: value.matchCount,
+                                                    expression: filter)
+                    } label: {
+                        Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
+                    }
+                    .disabled(model.isCreatingAlbum)
+                    .help("Make a Photos album containing every matching photo. You confirm first.")
                     sampleGrid(value)
                 } else {
                     Label("No photos match this filter.", systemImage: "info.circle")

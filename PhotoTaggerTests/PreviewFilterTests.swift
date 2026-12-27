@@ -166,4 +166,35 @@ struct PreviewFilterTests {
             #expect(p?.matchCount == count, "keyword \(keyword)")
         }
     }
+
+    // MARK: matchingUUIDs (the fresh read used when creating an album)
+
+    @Test func matchingUUIDsReturnsEveryMatchOldestFirstAndCountsMissingIDs() throws {
+        let lib = try FixtureLibrary.make()
+        defer { lib.remove() }
+        guard case .success(let m) = PhotosLibraryReader.matchingUUIDs(lib.path, .has("dog")) else {
+            Issue.record("expected success"); return
+        }
+        #expect(m.uuids == ["UUID-A", "UUID-B"])
+        #expect(m.matchCount == 3)
+        #expect(m.withoutID == 1)
+        #expect(m.totalCount == 5)
+    }
+
+    @Test func matchingUUIDsIsNotCappedLikeThePreview() throws {
+        let lib = try FixtureLibrary.make()
+        defer { lib.remove() }
+        guard case .success(let m) = PhotosLibraryReader.matchingUUIDs(lib.path, .missing("cat")) else {
+            Issue.record("expected success"); return
+        }
+        #expect(m.uuids == ["UUID-A", "UUID-B", "UUID-C"])
+        let preview = success(PhotosLibraryReader.previewFilter(lib.path, .missing("cat"), sampleLimit: 1))
+        #expect(preview?.matchCount == m.matchCount)
+    }
+
+    @Test func matchingUUIDsReportsInvalidAndFailureLikeThePreview() {
+        #expect(PhotosLibraryReader.matchingUUIDs("/nonexistent", .has(" ")) == .invalidFilter([.blankKeyword]))
+        #expect(PhotosLibraryReader.matchingUUIDs("/nonexistent/Nope.photoslibrary", .has("dog"))
+                == .failure(.libraryNotFound))
+    }
 }

@@ -118,6 +118,23 @@ nonisolated enum FilterPreviewResult: Equatable, Sendable {
     case failure(FilterFailure)   // library/database problem
 }
 
+/// Every match for a filter, used when acting on it (album creation). `uuids` are oldest
+/// first and skip assets with no UUID, so `uuids.count` can be below `matchCount`.
+nonisolated struct FilterMatches: Equatable, Sendable {
+    var matchCount: Int
+    var totalCount: Int
+    var uuids: [String]
+
+    var withoutID: Int { matchCount - uuids.count }
+}
+
+/// Same three outcomes as `FilterPreviewResult`, carrying the full match list.
+nonisolated enum FilterMatchResult: Equatable, Sendable {
+    case success(FilterMatches)
+    case invalidFilter([FilterExpression.Issue])
+    case failure(FilterFailure)
+}
+
 /// Why a preview couldn't run, so the UI can offer the right guidance for each cause.
 nonisolated enum FilterFailure: Equatable, Sendable {
     /// The library folder itself doesn't exist (wrong path in settings, drive not mounted).
