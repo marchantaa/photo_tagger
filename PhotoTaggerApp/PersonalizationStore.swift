@@ -4,7 +4,8 @@ import Observation
 // MARK: - Phase 7: Personalization store ------------------------------------------
 //
 // Stores app-owned feedback learned from accepted/rejected Review Center suggestions
-// in `Application Support/<bundle id>/Personalization.json`.
+// AND user-taught custom label → keyword aliases in
+// `Application Support/<bundle id>/Personalization.json`.
 // Strictly separate from Apple Photos originals and database internals.
 
 nonisolated struct LearnedSignal: Identifiable, Codable, Equatable, Sendable {
@@ -37,10 +38,19 @@ nonisolated struct LearnedSignal: Identifiable, Codable, Equatable, Sendable {
 nonisolated struct PersonalizationData: Codable, Equatable, Sendable {
     var isEnabled: Bool
     var signals: [LearnedSignal]
+    var aliases: [String: String]
 
-    init(isEnabled: Bool = true, signals: [LearnedSignal] = []) {
+    init(isEnabled: Bool = true, signals: [LearnedSignal] = [], aliases: [String: String] = [:]) {
         self.isEnabled = isEnabled
         self.signals = signals
+        self.aliases = aliases
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        signals = try container.decodeIfPresent([LearnedSignal].self, forKey: .signals) ?? []
+        aliases = try container.decodeIfPresent([String: String].self, forKey: .aliases) ?? [:]
     }
 }
 
@@ -50,6 +60,8 @@ final class PersonalizationStore {
 
     private(set) var isEnabled: Bool = true
     private(set) var signals: [LearnedSignal] = []
+    /// Normalized raw Vision/OCR label → exact existing Photos keyword.
+    private(set) var aliases: [String: String] = [:]
     private(set) var hasLoaded = false
     private(set) var lastError: String?
 
@@ -92,6 +104,7 @@ final class PersonalizationStore {
             let decoded = try JSONDecoder().decode(PersonalizationData.self, from: data)
             isEnabled = decoded.isEnabled
             signals = decoded.signals
+            aliases = decoded.aliases
             lastError = nil
         } catch {
             lastError = "Couldn't read personalization data: \(error.localizedDescription)"
@@ -102,6 +115,36 @@ final class PersonalizationStore {
         loadIfNeeded()
         guard isEnabled != enabled else { return }
         isEnabled = enabled
+        persist()
+    }
+
+    /// Active alias lookup map (empty when personalization is paused).
+    var aliasMap: [String: String] {
+        loadIfNeeded()
+        return isEnabled ? aliases : [:]
+    }
+
+    /// Sorted list of `(rawLabel, keyword)` pairs for display in Settings.
+    var sortedAliases: [(rawLabel: String, keyword: String)] {
+        aliases.keys
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .map { (rawLabel: $0, keyword: aliases[$0]!) }
+    }
+
+    /// Teaches a custom mapping from a raw Vision/OCR label to an existing Photos keyword.
+    func setAlias(rawLabel: String, keyword: String) {
+        loadIfNeeded()
+        let normLabel = VocabularyMatcher.normalize(rawLabel)
+        let cleanKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normLabel.isEmpty, !cleanKeyword.isEmpty else { return }
+        aliases[normLabel] = cleanKeyword
+        persist()
+    }
+
+    func removeAlias(rawLabel: String) {
+        loadIfNeeded()
+        let normLabel = VocabularyMatcher.normalize(rawLabel)
+        aliases.removeValue(forKey: normLabel)
         persist()
     }
 
@@ -194,6 +237,7 @@ final class PersonalizationStore {
     func reset() {
         loadIfNeeded()
         signals = []
+        aliases = [:]
         lastError = nil
         persist()
     }
@@ -212,7 +256,7 @@ final class PersonalizationStore {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(PersonalizationData(isEnabled: isEnabled, signals: signals))
+            let data = try encoder.encode(PersonalizationData(isEnabled: isEnabled, signals: signals, aliases: aliases))
             try data.write(to: fileURL, options: .atomic)
             lastError = nil
         } catch {

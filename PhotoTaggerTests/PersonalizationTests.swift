@@ -80,4 +80,34 @@ struct PersonalizationTests {
         #expect(store.signals[0].acceptedCount == 1)
         #expect(store.signals[0].rejectedCount == 0)
     }
+
+    @Test func customAliasesPersistRespectEnabledFlagAndDecodeLegacyJSON() throws {
+        let (url, folder) = tempPersonalizationURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let store = PersonalizationStore(fileURL: url)
+        store.setAlias(rawLabel: "American_Football", keyword: "Sports - Football")
+        #expect(store.aliasMap["american football"] == "Sports - Football")
+
+        // Relaunch loads persisted aliases.
+        let relaunched = PersonalizationStore(fileURL: url)
+        relaunched.loadIfNeeded()
+        #expect(relaunched.aliasMap["american football"] == "Sports - Football")
+
+        // Pausing personalization hides active alias map without deleting it.
+        relaunched.setEnabled(false)
+        #expect(relaunched.aliasMap.isEmpty)
+        #expect(relaunched.aliases.count == 1)
+
+        // Removing clears just that alias.
+        relaunched.setEnabled(true)
+        relaunched.removeAlias(rawLabel: "american football")
+        #expect(relaunched.aliases.isEmpty)
+
+        // Legacy JSON without `aliases` decodes cleanly.
+        let legacyJSON = #"{"isEnabled": true, "signals": []}"#
+        let decoded = try JSONDecoder().decode(PersonalizationData.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.isEnabled)
+        #expect(decoded.aliases.isEmpty)
+    }
 }

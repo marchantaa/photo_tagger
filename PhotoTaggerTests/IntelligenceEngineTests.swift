@@ -140,4 +140,27 @@ struct IntelligenceEngineTests {
         #expect(result.detections.map(\.label) == ["BYU"])
         #expect(result.proposedTitle == "Stadium Banner")
     }
+
+    @Test func matcherUsesCustomAliasesOnlyWhenTargetExistsInVocabulary() {
+        let matcher = VocabularyMatcher()
+        let vocabulary = ["Sports - Football", "BYU"]
+        let aliases = [
+            "american football": "Sports - Football",
+            "old alias": "Deleted Keyword",
+        ]
+        let output = matcher.match(
+            detections: [
+                RawDetection(label: "american_football", confidence: 0.84),
+                RawDetection(label: "old alias", confidence: 0.90),
+            ],
+            vocabulary: vocabulary,
+            providerID: "test",
+            providerName: "Test",
+            aliases: aliases
+        )
+
+        #expect(output.proposals.map(\.keyword) == ["Sports - Football"])
+        #expect(output.proposals[0].provenance[0].note?.contains("custom alias") == true)
+        #expect(output.unmapped.map(\.label) == ["old alias"])
+    }
 }

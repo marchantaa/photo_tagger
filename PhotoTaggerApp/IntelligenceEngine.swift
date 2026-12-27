@@ -163,13 +163,14 @@ nonisolated struct VocabularyMatcher: Sendable {
     }
 
     /// Maps raw detections onto the user's exact Photos keyword vocabulary.
-    /// Matches either the full keyword (case-insensitive) or the leaf after `" - "`
+    /// Checks exact keyword match, optional user-taught `aliases`, and unique leaf after `" - "`
     /// (for grouped tags like `"Sports - Football"`). Never invents new keywords.
     func match(
         detections: [RawDetection],
         vocabulary: [String],
         providerID: String,
-        providerName: String
+        providerName: String,
+        aliases: [String: String] = [:]
     ) -> MatchOutput {
         // Build normalized lookup tables preserving exact Photos spelling.
         var exactLookup: [String: String] = [:]
@@ -200,6 +201,10 @@ nonisolated struct VocabularyMatcher: Sendable {
 
             if let exact = exactLookup[norm] {
                 targetKeyword = exact
+            } else if let rawAliasTarget = aliases[norm],
+                      let exactAliasTarget = exactLookup[Self.normalize(rawAliasTarget)] {
+                targetKeyword = exactAliasTarget
+                matchNote = matchNote ?? "Mapped via custom alias “\(detection.label)” → “\(exactAliasTarget)”"
             } else if let leaves = leafLookup[norm], leaves.count == 1 {
                 targetKeyword = leaves[0]
                 matchNote = matchNote ?? "Matched leaf of “\(leaves[0])”"
@@ -457,6 +462,7 @@ nonisolated struct IntelligenceEngine: Sendable {
     func analyze(
         _ input: AnalysisInput,
         vocabulary: [String],
+        aliases: [String: String] = [:],
         now: Date = Date()
     ) async throws -> PhotoAnalysisProposal {
         let raw = try await provider.analyze(input, vocabulary: vocabulary)
@@ -464,7 +470,8 @@ nonisolated struct IntelligenceEngine: Sendable {
             detections: raw.detections,
             vocabulary: vocabulary,
             providerID: provider.id,
-            providerName: provider.displayName
+            providerName: provider.displayName,
+            aliases: aliases
         )
 
         let titleProposal = makeTextProposal(

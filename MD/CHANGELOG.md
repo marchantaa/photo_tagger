@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Phase 7+: Custom keyword alias teaching
+
+- `PhotoTaggerApp/IntelligenceEngine.swift`: added `aliases: [String: String] = [:]` to `VocabularyMatcher.match(...)` and `IntelligenceEngine.analyze(...)`. Matches exact keyword, then user-taught alias (only when the target keyword still exists in the Photos vocabulary), then unique grouped leaf, with `"Mapped via custom alias"` provenance.
+- `PhotoTaggerApp/PersonalizationStore.swift`: added persistent `aliases` to `PersonalizationData` (backward-compatible decoding for older JSON), plus `aliasMap`, `sortedAliases`, `setAlias(rawLabel:keyword:)`, and `removeAlias(rawLabel:)`. Respects `isEnabled`; `reset()` clears both learned signals and aliases.
+- `PhotoTaggerApp/IntelligenceModeView.swift`: added a **`Map…`** menu beside unmapped detections under **"Not in your Photos keywords"** to teach mappings and immediately promote matching detections into proposals.
+- `PhotoTaggerApp/SettingsView.swift`: added **Custom Keyword Aliases** inspect/delete section and updated **Reset All…**.
+- `PhotoTaggerTests/IntelligenceEngineTests.swift` & `PersonalizationTests.swift`: added unit tests for alias matching, deleted-target rejection, relaunch persistence, pause/enable behavior, removal, and legacy JSON decoding.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — Phase 7: Personalization & Settings
 
 - `PhotoTaggerApp/PersonalizationStore.swift`: added app-owned JSON store (`Application Support/<bundle id>/Personalization.json`, in-memory under `-uiTesting`), `LearnedSignal` with conservative clamped confidence deltas (`+0.08` per net accept up to `+0.20`, `-0.08` per net reject down to `-0.25`) and plain-English explanations, `recordReviewOutcomes(for:outcomes:)` learning only from applied Review items, `apply(to:)`, `setEnabled(_:)`, `removeSignal(id:)`, and `reset()`.

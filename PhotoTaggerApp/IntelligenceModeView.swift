@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Intelligence mode (read-only preview) -----------------------------------
 //
-// Runs on-device Apple Vision classification on the currently selected Photos items
+// Runs on-device Apple Vision classification + OCR on the currently selected Photos items
 // and maps detections onto the user's existing Photos keyword vocabulary.
 // Strictly read-only: never writes keywords, titles, or captions to Photos, and
 // never uploads media off the Mac.
@@ -100,7 +100,7 @@ struct IntelligenceModeView: View {
         } else if isAnalyzing {
             VStack(spacing: 10) {
                 ProgressView("Analyzing \(model.items.count) selected \(model.items.count == 1 ? "photo" : "photos") on-device…")
-                Text("Running Apple Vision classification against \(model.allKeywords.count) existing keywords.")
+                Text("Running Apple Vision + OCR against \(model.allKeywords.count) existing keywords.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -126,7 +126,14 @@ struct IntelligenceModeView: View {
 
                     ForEach(analyzedSelectionIDs, id: \.self) { assetID in
                         if let proposal = proposals.first(where: { $0.assetID == assetID }) {
-                            ProposalCard(proposal: proposal, thumbnail: model.thumbnail(for: assetID))
+                            ProposalCard(
+                                proposal: proposal,
+                                thumbnail: model.thumbnail(for: assetID),
+                                vocabulary: model.allKeywords,
+                                onMapAlias: personalization == nil ? nil : { rawLabel, keyword in
+                                    teachAlias(rawLabel: rawLabel, keyword: keyword)
+                                }
+                            )
                         } else if let error = failures[assetID] {
                             FailureCard(assetID: assetID, message: error, thumbnail: model.thumbnail(for: assetID))
                         }
@@ -157,13 +164,56 @@ struct IntelligenceModeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: Action
+    // MARK: Actions
+
+    @MainActor
+    private func teachAlias(rawLabel: String, keyword: String) {
+        guard let personalization else { return }
+        personalization.setAlias(rawLabel: rawLabel, keyword: keyword)
+        let normLabel = VocabularyMatcher.normalize(rawLabel)
+
+        // Immediately promote matching unmapped detections in the current view.
+        proposals = proposals.map { proposal in
+            let matching = proposal.unmappedDetections.filter { VocabularyMatcher.normalize($0.label) == normLabel }
+            guard !matching.isEmpty else { return proposal }
+
+            var updated = proposal
+            updated.unmappedDetections.removeAll { VocabularyMatcher.normalize($0.label) == normLabel }
+            for det in matching {
+                let prov = SignalProvenance(
+                    providerID: proposal.providerID,
+                    providerName: "Custom Alias",
+                    rawLabel: det.label,
+                    confidence: det.confidence,
+                    note: "Mapped via custom alias “\(det.label)” → “\(keyword)”"
+                )
+                if let idx = updated.keywordProposals.firstIndex(where: { $0.keyword == keyword }) {
+                    updated.keywordProposals[idx].confidence = max(updated.keywordProposals[idx].confidence, det.confidence)
+                    updated.keywordProposals[idx].level = ConfidenceLevel.classify(updated.keywordProposals[idx].confidence)
+                    updated.keywordProposals[idx].provenance.append(prov)
+                } else {
+                    updated.keywordProposals.append(KeywordProposal(
+                        keyword: keyword,
+                        confidence: det.confidence,
+                        level: ConfidenceLevel.classify(det.confidence),
+                        provenance: [prov]
+                    ))
+                }
+            }
+            updated.keywordProposals.sort { a, b in
+                if a.confidence != b.confidence { return a.confidence > b.confidence }
+                return a.keyword.localizedCaseInsensitiveCompare(b.keyword) == .orderedAscending
+            }
+            return personalization.apply(to: updated)
+        }
+    }
 
     @MainActor
     private func analyzeSelection() {
         analysisTask?.cancel()
         let snapshotIDs = selectionIDs
         let vocabulary = model.allKeywords
+        let aliases = personalization?.aliasMap ?? [:]
         let inputs = snapshotIDs.map { id in
             AnalysisInput(assetID: id, image: model.cgImage(for: id))
         }
@@ -179,7 +229,7 @@ struct IntelligenceModeView: View {
             for input in inputs {
                 if Task.isCancelled { return }
                 do {
-                    let rawProposal = try await engine.analyze(input, vocabulary: vocabulary)
+                    let rawProposal = try await engine.analyze(input, vocabulary: vocabulary, aliases: aliases)
                     let proposal = personalization?.apply(to: rawProposal) ?? rawProposal
                     newProposals.append(proposal)
                 } catch let error as RecognitionError {
@@ -203,6 +253,8 @@ struct IntelligenceModeView: View {
 private struct ProposalCard: View {
     let proposal: PhotoAnalysisProposal
     let thumbnail: NSImage?
+    let vocabulary: [String]
+    var onMapAlias: ((String, String) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -214,7 +266,7 @@ private struct ProposalCard: View {
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("Apple Vision")
+                    Text("Apple Vision + OCR")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -233,9 +285,9 @@ private struct ProposalCard: View {
 
                 if !proposal.unmappedDetections.isEmpty {
                     DisclosureGroup("Not in your Photos keywords (\(proposal.unmappedDetections.count))") {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             ForEach(Array(proposal.unmappedDetections.prefix(12).enumerated()), id: \.offset) { _, det in
-                                HStack {
+                                HStack(spacing: 6) {
                                     Text(det.label)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -243,6 +295,19 @@ private struct ProposalCard: View {
                                     Text(percent(det.confidence))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.tertiary)
+                                    if let onMapAlias, !vocabulary.isEmpty {
+                                        Menu("Map…") {
+                                            ForEach(vocabulary, id: \.self) { kw in
+                                                Button(kw) {
+                                                    onMapAlias(det.label, kw)
+                                                }
+                                            }
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .font(.caption2)
+                                        .help("Teach Intelligence to map “\(det.label)” to an existing Photos keyword.")
+                                    }
                                 }
                             }
                         }
@@ -288,7 +353,10 @@ private struct KeywordProposalRow: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .help(proposal.provenance.map { "\($0.providerName): \($0.rawLabel) (\(percent($0.confidence)))" }.joined(separator: "\n"))
+        .help(proposal.provenance.map {
+            let suffix = $0.note.map { " — \($0)" } ?? ""
+            return "\($0.providerName): \($0.rawLabel) (\(percent($0.confidence)))\(suffix)"
+        }.joined(separator: "\n"))
     }
 }
 
