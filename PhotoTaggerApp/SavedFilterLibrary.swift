@@ -80,7 +80,7 @@ final class SavedFilterLibrary {
     @discardableResult
     func saveNew(name: String, expression: FilterExpression, now: Date = Date()) -> UUID? {
         guard let clean = validName(name) else { return nil }
-        let new = SavedFilter(name: uniqueName(clean), expression: expression, createdAt: now)
+        let new = SavedFilter(name: uniqueName(clean), expression: expression, createdAt: now, updatedAt: now)
         guard commit(filters + [new]) else { return nil }
         currentID = new.id
         return new.id
@@ -88,20 +88,39 @@ final class SavedFilterLibrary {
 
     /// Replaces the expression of an existing filter (the "Save" action).
     @discardableResult
-    func update(_ id: UUID, expression: FilterExpression) -> Bool {
+    func update(_ id: UUID, expression: FilterExpression, now: Date = Date()) -> Bool {
         guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
         var next = filters
+        let expressionChanged = next[index].expression != expression
         next[index].expression = expression
+        next[index].updatedAt = now
+        if expressionChanged {
+            next[index].lastMatchCount = nil
+            next[index].lastPreviewedAt = nil
+        }
         return commit(next)
     }
 
     @discardableResult
-    func rename(_ id: UUID, to name: String) -> Bool {
+    func rename(_ id: UUID, to name: String, now: Date = Date()) -> Bool {
         guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
         guard let clean = validName(name) else { return false }
         if clean == filters[index].name { lastError = nil; return true }
         var next = filters
         next[index].name = uniqueName(clean, excluding: id)
+        next[index].updatedAt = now
+        return commit(next)
+    }
+
+    /// Records the cached match count from a preview, only if `expression` matches the saved filter
+    /// (compared in normalized draft form). Does not alter `updatedAt`.
+    @discardableResult
+    func recordPreview(_ id: UUID, matchCount: Int, expression: FilterExpression, now: Date = Date()) -> Bool {
+        guard let index = filters.firstIndex(where: { $0.id == id }) else { return false }
+        guard FilterDraft(filters[index].expression).expression == expression else { return false }
+        var next = filters
+        next[index].lastMatchCount = matchCount
+        next[index].lastPreviewedAt = now
         return commit(next)
     }
 
@@ -110,7 +129,12 @@ final class SavedFilterLibrary {
     func duplicate(_ id: UUID, now: Date = Date()) -> UUID? {
         guard let index = filters.firstIndex(where: { $0.id == id }) else { return nil }
         let original = filters[index]
-        let copy = SavedFilter(name: uniqueName("\(original.name) copy"), expression: original.expression, createdAt: now)
+        let copy = SavedFilter(
+            name: uniqueName("\(original.name) copy"),
+            expression: original.expression,
+            createdAt: now,
+            updatedAt: now
+        )
         var next = filters
         next.insert(copy, at: index + 1)
         guard commit(next) else { return nil }

@@ -330,6 +330,11 @@ struct FiltersModeView: View {
             // wanted: not cancelled, no newer run or edit since, and the draft is unchanged.
             guard !Task.isCancelled, generation == previewGeneration, draft == snapshot else { return }
             preview = result
+            if case .success(let value) = result,
+               let current = savedFilters.current,
+               FilterDraft(current.expression).expression == expression {
+                savedFilters.recordPreview(current.id, matchCount: value.matchCount, expression: expression)
+            }
             isLoading = false
             previewTask = nil
         }

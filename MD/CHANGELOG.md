@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
 
+## 2026-12-27 — Step 8: Saved-filter cached match counts and updated timestamps
+
+- `SavedFilter` (`SmartFilter.swift`): added optional `updatedAt`, `lastMatchCount`, and `lastPreviewedAt` fields so existing `SavedFilters.json` files decode cleanly with no migration.
+- `SavedFilterLibrary.swift`: updates `updatedAt` on `saveNew`, `update`, `rename`, and `duplicate`. Added `recordPreview(_:matchCount:expression:now:)` to persist preview counts only when the expression matches the saved filter (normalized through `FilterDraft`) without bumping `updatedAt`. Expression edits clear any stale cached count.
+- `FiltersModeView.swift`: records the cached match count when a preview succeeds for the currently loaded saved filter.
+- `SavedFiltersSidebar.swift`: added a compact footer row showing the cached match count (monospaced digits, tooltip with preview timestamp, `savedFilterRowCount.<name>` identifier) and `Updated <relative time>` (falling back to `createdAt`), and included both in the row's VoiceOver label.
+- `SavedFilterLibraryTests.swift`: added tests for `recordPreview` persistence, normalized-expression matching, `updatedAt` preservation, clearing stale counts on edit, and legacy JSON decoding.
+- **Verified (2026-12-27):** `PhotoTaggerTests` and `Photo TaggerUITests` passed on the host under scheme `'Photo Tagger'`.
+
 ## 2026-12-27 — UI tests: Dark Mode and Increase Contrast pass
 
 - UI test seam: under `-uiTesting YES`, `-uiAppearance dark` now pins Dark Mode and the new `-uiContrast increased` pins Increase Contrast. Both can be combined. `UITestAppearance` (in `PhotoTaggerApp.swift`) sets the panel's own `NSAppearance` (`darkAqua`, `accessibilityHighContrastAqua` or `accessibilityHighContrastDarkAqua`). Sheets inherit it, and it takes precedence over the existing app-wide `-uiAppearance light` pin. Production launches, and plain `-uiAppearance light` runs, are unchanged.

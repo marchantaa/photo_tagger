@@ -205,6 +205,8 @@ struct SavedFiltersSidebar: View {
                 .lineLimit(2)
                 .help(filter.expression.summary)
 
+            metadataRow(filter)
+
             if pendingDeleteID == filter.id {
                 HStack(spacing: 6) {
                     Text("Delete this saved filter?").font(.caption)
@@ -241,9 +243,39 @@ struct SavedFiltersSidebar: View {
         .accessibilityIdentifier("savedFilterRow.\(filter.name)")
     }
 
-    /// One sentence VoiceOver reads for a row: name, what it matches, then any state or warning.
+    private func metadataRow(_ filter: SavedFilter) -> some View {
+        let updated = filter.updatedAt ?? filter.createdAt
+        let updatedText = updated.formatted(.relative(presentation: .named))
+        return HStack(spacing: 6) {
+            if let count = filter.lastMatchCount {
+                Text("\(count.formatted()) \(count == 1 ? "photo" : "photos")")
+                    .monospacedDigit()
+                    .help(previewedHelp(count: count, date: filter.lastPreviewedAt))
+                    .accessibilityIdentifier("savedFilterRowCount.\(filter.name)")
+            }
+            Spacer(minLength: 0)
+            Text("Updated \(updatedText)")
+                .lineLimit(1)
+                .help("Updated \(updated.formatted(date: .abbreviated, time: .shortened))")
+        }
+        .font(.caption2)
+        .foregroundStyle(.tertiary)
+    }
+
+    private func previewedHelp(count: Int, date: Date?) -> String {
+        let label = "\(count.formatted()) matching \(count == 1 ? "photo" : "photos")"
+        guard let date else { return label }
+        return "\(label) (previewed \(date.formatted(date: .abbreviated, time: .shortened)))"
+    }
+
+    /// One sentence VoiceOver reads for a row: name, what it matches, count, updated time, then any state or warning.
     private func rowAccessibilityLabel(_ filter: SavedFilter, isCurrent: Bool, missing: [String]) -> String {
         var parts = ["\(filter.name), \(filter.expression.summary)"]
+        if let count = filter.lastMatchCount {
+            parts.append("\(count.formatted()) \(count == 1 ? "photo" : "photos")")
+        }
+        let updated = filter.updatedAt ?? filter.createdAt
+        parts.append("Updated \(updated.formatted(.relative(presentation: .named)))")
         if isCurrent && isDirty { parts.append("Unsaved changes") }
         if !missing.isEmpty { parts.append("Warning: " + missingHelp(missing)) }
         return parts.joined(separator: ". ")

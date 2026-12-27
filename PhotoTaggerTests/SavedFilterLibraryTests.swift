@@ -167,6 +167,67 @@ struct SavedFilterLibraryTests {
         #expect(library.saveNew(name: "A", expression: .has("a")) == nil)
         #expect(library.lastError != nil)
     }
+
+    @Test func recordPreviewPersistsWithoutChangingUpdatedAtAndClearsOnExpressionEdit() throws {
+        let (url, folder) = tempURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t1 = t0.addingTimeInterval(60)
+        let t2 = t0.addingTimeInterval(120)
+        let t3 = t0.addingTimeInterval(180)
+
+        let library = loadedLibrary(url)
+        let id = try #require(library.saveNew(name: "Dogs", expression: .has("dog"), now: t0))
+        #expect(library.filter(id: id)?.updatedAt == t0)
+
+        // Mismatched expression is ignored.
+        #expect(!library.recordPreview(id, matchCount: 99, expression: .has("cat"), now: t1))
+        #expect(library.filter(id: id)?.lastMatchCount == nil)
+
+        // Normalized draft form (`.and([.has("dog")])`) matches saved `.has("dog")`.
+        #expect(library.recordPreview(id, matchCount: 42, expression: .and([.has("dog")]), now: t1))
+        let afterPreview = try #require(library.filter(id: id))
+        #expect(afterPreview.lastMatchCount == 42)
+        #expect(afterPreview.lastPreviewedAt == t1)
+        #expect(afterPreview.updatedAt == t0)
+
+        // Persists across relaunch.
+        let relaunched = loadedLibrary(url)
+        #expect(relaunched.filter(id: id)?.lastMatchCount == 42)
+        #expect(relaunched.filter(id: id)?.lastPreviewedAt == t1)
+
+        // Rename bumps updatedAt but keeps the cached count.
+        #expect(library.rename(id, to: "All Dogs", now: t2))
+        #expect(library.filter(id: id)?.updatedAt == t2)
+        #expect(library.filter(id: id)?.lastMatchCount == 42)
+
+        // Expression edit bumps updatedAt and clears the now-stale cached count.
+        #expect(library.update(id, expression: .and([.has("dog"), .missing("blurry")]), now: t3))
+        let afterEdit = try #require(library.filter(id: id))
+        #expect(afterEdit.updatedAt == t3)
+        #expect(afterEdit.lastMatchCount == nil)
+        #expect(afterEdit.lastPreviewedAt == nil)
+    }
+
+    @Test func legacyJSONWithoutMetadataFieldsDecodesCleanly() throws {
+        let id = UUID()
+        let json = """
+        [
+          {
+            "id": "\(id.uuidString)",
+            "name": "Legacy",
+            "expression": { "has": { "_0": "dog" } },
+            "createdAt": 725846400
+          }
+        ]
+        """
+        let decoded = try JSONDecoder().decode([SavedFilter].self, from: Data(json.utf8))
+        #expect(decoded.count == 1)
+        #expect(decoded[0].updatedAt == nil)
+        #expect(decoded[0].lastMatchCount == nil)
+        #expect(decoded[0].lastPreviewedAt == nil)
+    }
 }
 
 @Suite("FilterExpression keywords")

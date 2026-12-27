@@ -167,11 +167,29 @@ nonisolated struct SavedFilter: Identifiable, Equatable, Codable, Sendable {
     var name: String
     var expression: FilterExpression
     var createdAt: Date
+    /// Last time the filter definition or name changed. Optional so older JSON decodes cleanly;
+    /// UI falls back to `createdAt` when `nil`.
+    var updatedAt: Date?
+    /// Match count from the most recent preview of this exact saved expression.
+    var lastMatchCount: Int?
+    /// When `lastMatchCount` was recorded.
+    var lastPreviewedAt: Date?
 
-    init(id: UUID = UUID(), name: String, expression: FilterExpression, createdAt: Date = Date()) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        expression: FilterExpression,
+        createdAt: Date = Date(),
+        updatedAt: Date? = nil,
+        lastMatchCount: Int? = nil,
+        lastPreviewedAt: Date? = nil
+    ) {
         self.id = id
         self.name = name
         self.expression = expression
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lastMatchCount = lastMatchCount
+        self.lastPreviewedAt = lastPreviewedAt
     }
 }
