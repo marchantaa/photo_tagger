@@ -26,7 +26,15 @@ Completed the extraction into app setup, configuration, keyword grouping, model,
 
 ## Phase 3 — Smart Filters
 
-**Status: In progress (UI plan Step 7, polish and verification).** Done: typed `FilterExpression` (`SmartFilter.swift`) and read-only `PhotosLibraryReader.previewFilter` / `matchingUUIDs` returning typed results, so zero matches is never confused with an error. Also done: the test target (Step 0), the Tag / Filters navigation shell with the Go menu (⌘1/⌘2) (Step 1), the `FilterDraft` group/condition builder with per-row validation (Step 2), cancellable previews with sample thumbnails (Step 3), saved filters (Step 4), and the real-library timing (Step 5: 0.10–0.12 s on 41,791 photos, so no keyword cache is needed). Step 6, "Create Album in Photos…" with a confirmation sheet, has been verified on the real library. Step 7 round 1 added empty and loading states (reading the library, library unreadable, no keywords, Photos not open) and code-level accessibility fixes. Remaining: confirm the Step 7 build and tests on the host, then do the manual keyboard, VoiceOver, text-size and light/dark/Increase Contrast walkthrough, including the contrast of the orange warning text.
+**Status: In progress (UI plan Step 7, polish and verification).** Done: typed `FilterExpression` (`SmartFilter.swift`) and read-only `PhotosLibraryReader.previewFilter` / `matchingUUIDs` returning typed results, so zero matches is never confused with an error. Also done: the test target (Step 0), the Tag / Filters navigation shell with the Go menu (⌘1/⌘2) (Step 1), the `FilterDraft` group/condition builder with per-row validation (Step 2), cancellable previews with sample thumbnails (Step 3), saved filters (Step 4), and the real-library timing (Step 5: 0.10–0.12 s on 41,791 photos, so no keyword cache is needed). Step 6, "Create Album in Photos…" with a confirmation sheet, has been verified on the real library. Step 7 added empty and loading states (reading the library, library unreadable, no keywords, Photos not open) as a plain `VStack` with per-element accessibility identifiers, code-level accessibility fixes, and warning text in `.primary` with orange only on icons. It also added the `-uiTesting` / `-uiScenario` launch seam and XCUITests for each state; the UI tests pass on the host. Remaining for Step 7: the manual keyboard, VoiceOver, text-size and light/dark/Increase Contrast walkthrough.
+
+**Step 8 candidates (not yet chosen):**
+
+- Run the manual accessibility walkthrough above and close Step 7.
+- Add a dark-mode and Increase Contrast pass to the UI tests (an `-uiAppearance dark` option and screenshots).
+- Show cached match counts and the "updated" time on saved-filter rows (left out of Step 4).
+- Add Favourites or folders to the saved-filters sidebar (left out of Step 4).
+- Open a saved filter's matches straight into a Tag-mode work queue.
 
 - Define a typed filter expression supporting AND, OR, NOT, keyword presence, and keyword absence.
 - Specify empty-group and nested-group behavior before wiring the UI.

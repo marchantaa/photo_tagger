@@ -19,11 +19,17 @@ The current project is a macOS app with one application target and one shared `P
 | `PhotoTaggerApp/KeywordPanelView.swift`, `KeywordViews.swift` | Tag mode: keyword grid, current-tag chips, flow layout, and keyword buttons. |
 | `PhotoTaggerApp/SmartFilter.swift` | `FilterExpression`, validation, summaries, and preview result types. |
 | `PhotoTaggerApp/FilterDraft.swift` | Editable group/condition tree behind the builder, with per-node issues. |
-| `PhotoTaggerApp/FiltersModeView.swift` | Filters mode: builder, preview pane, sample grid, and the empty/loading states. |
+| `PhotoTaggerApp/FiltersModeView.swift` | Filters mode: builder, preview pane, sample grid, and the empty/loading states (a plain `VStack`, not `ContentUnavailableView`, so the title, message and "Choose Library…" keep their own accessibility identifiers). |
 | `PhotoTaggerApp/FiltersLibraryState.swift` | Pure state for Filters empty and loading views (loading, library unreadable, no keywords, ready). |
 | `PhotoTaggerApp/SavedFilterStore.swift`, `SavedFilterLibrary.swift`, `SavedFiltersSidebar.swift` | App-owned JSON persistence, the list model, and the sidebar for saved filters. |
 | `PhotoTaggerApp/AlbumBuilder.swift`, `AlbumConfirmationSheet.swift` | Album creation behind the `PhotosScripting` seam and its confirmation sheet. |
 | `PhotoTaggerApp/ThumbnailLoader.swift` | Thumbnail lookup from library derivatives. |
+| `PhotoTaggerApp/TaggerModel.swift` (UI testing section) | `UITestLaunch`, `UIScenario` and `UITestPhotosScripting`: the `-uiTesting` launch seam. |
+| `PhotoTaggerTests/`, `Photo TaggerUITests/` | Unit tests, and XCUITests that run the app under `-uiTesting`. |
+
+## UI test seam
+
+Launching with `-uiTesting YES` replaces Photos, AppleScript and the library database with in-memory fakes. Settings go to the `PhotoTagger.UITests` defaults suite and saved filters to a fresh temporary folder, so the real library, settings and saved-filters file are never read or written. The library path points at a path that never exists. `-uiScenario <name>` picks the setup: `badLibraryPath` (the real reader fails on the missing path), `noKeywords`, `photosNotRunning`, or `missingKeywordWarning` (adds a saved filter that uses a keyword not in the library). `-uiAppearance light` forces light mode. Under the seam only, the floating panel becomes a normal, key window so XCTest can find it. Production launches never take these paths.
 
 ## Data flow
 
