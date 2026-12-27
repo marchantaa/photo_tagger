@@ -382,9 +382,13 @@ private struct FilterGroupCard: View {
 
             if let problems = issues[group.id] {
                 ForEach(problems, id: \.message) { problem in
-                    Label(problem.message, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    // Orange only on the icon: orange text is ~2.2:1 on light backgrounds.
+                    Label {
+                        Text(problem.message).foregroundStyle(.primary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
                 }
             }
 
