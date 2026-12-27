@@ -6,6 +6,10 @@ struct FiltersModeView: View {
     @Binding var draft: FilterDraft
     @Binding var preview: FilterPreviewResult?
     @State private var isLoading = false
+    // The running preview and a generation token. Editing the draft bumps the generation, so
+    // a preview that finishes for an older filter is discarded instead of overwriting the UI.
+    @State private var previewTask: Task<Void, Never>?
+    @State private var previewGeneration = 0
 
     private var filter: FilterExpression { draft.expression }
 
@@ -20,7 +24,7 @@ struct FiltersModeView: View {
                 .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(16)
-        .onChange(of: draft) { preview = nil }
+        .onChange(of: draft) { invalidatePreview() }
     }
 
     private var editor: some View {
@@ -53,7 +57,7 @@ struct FiltersModeView: View {
             HStack {
                 Spacer()
                 Button {
-                    Task { await runPreview() }
+                    runPreview()
                 } label: {
                     if isLoading {
                         ProgressView().controlSize(.small)
@@ -122,16 +126,37 @@ struct FiltersModeView: View {
         }
     }
 
+    /// Drops any in-flight preview and clears the shown result. Called whenever the draft changes.
     @MainActor
-    private func runPreview() async {
-        isLoading = true
-        defer { isLoading = false }
+    private func invalidatePreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        previewGeneration += 1
+        isLoading = false
+        preview = nil
+    }
 
+    @MainActor
+    private func runPreview() {
+        previewTask?.cancel()
+        previewGeneration += 1
+        let generation = previewGeneration
+        let snapshot = draft
         let libraryPath = model.libraryPath
         let expression = filter
-        preview = await Task.detached(priority: .userInitiated) {
-            PhotosLibraryReader.previewFilter(libraryPath, expression)
-        }.value
+        isLoading = true
+
+        previewTask = Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                PhotosLibraryReader.previewFilter(libraryPath, expression)
+            }.value
+            // The library read itself can't be interrupted, so check the result is still
+            // wanted: not cancelled, no newer run or edit since, and the draft is unchanged.
+            guard !Task.isCancelled, generation == previewGeneration, draft == snapshot else { return }
+            preview = result
+            isLoading = false
+            previewTask = nil
+        }
     }
 }
 
