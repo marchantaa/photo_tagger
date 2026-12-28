@@ -2,7 +2,7 @@
 //  Photo Tagger — a big, always-on-top keyword grid for Apple Photos.
 //
 //  What it does
-//  • Floating panel that never steals focus from Photos: select in Photos, click a tag, repeat.
+//  • Floating window that never steals focus from Photos: select in Photos, click a tag, repeat.
 //  • Every keyword is a wide button with its full name and photo count, grouped under headers.
 //      Filled = all selected photos have it · Outline = some do · Gray = none
 //  • Recent row at the top (last 10 tags you added).
@@ -19,70 +19,164 @@ import SwiftUI
 import AppKit
 import Combine
 import SQLite3
+import os
 
-// MARK: - App + floating panel ------------------------------------------------
+// MARK: - App + floating window ------------------------------------------------
 
 @main
 struct PhotoTaggerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @StateObject private var appearanceStore: AppAppearanceStore
+
+    @MainActor
+    init() {
+        let launch = UITestLaunch.current
+        let store: AppAppearanceStore
+
+        if launch.isEnabled {
+            guard let defaults = UserDefaults(suiteName: AppAppearancePreference.uiTestSuiteName) else {
+                preconditionFailure("The isolated appearance test defaults suite is unavailable.")
+            }
+            defaults.removePersistentDomain(forName: AppAppearancePreference.uiTestSuiteName)
+            let override = AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
+            store = AppAppearanceStore(defaults: defaults, initialPreference: override)
+        } else {
+            store = AppAppearanceStore()
+        }
+
+        _appearanceStore = StateObject(wrappedValue: store)
+        AppDelegate.configureAppearanceStore(store)
+    }
+
     var body: some Scene {
         Settings { EmptyView() }
-            .commands { SectionCommands() }
+            .commands {
+                SectionCommands()
+                AppAppearanceCommands(store: appearanceStore)
+            }
     }
 }
 
-/// Lets the first click on a button work even though the panel isn't the active window.
-final class FirstMouseHostingView: NSHostingView<AnyView> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+/// Forwards effective appearance changes from AppKit to the shared appearance store.
+final class AppearanceHostingView: NSHostingView<AnyView> {
+    var appearanceDidChange: ((NSAppearance) -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        appearanceDidChange?(effectiveAppearance)
+    }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var panel: NSPanel?
+    private var window: NSWindow?
     private let model = TaggerModel()
+    private let lifecycleLogger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "PhotoTagger",
+        category: "ApplicationLifecycle"
+    )
 
     /// UserDefaults key for the "Keep on top" setting (defaults to on).
     nonisolated static let keepOnTopKey = "keepOnTop"
 
-    /// Switches the panel between floating (always on top) and a normal window level.
+    /// Switches the window between floating (always on top) and normal window level.
     /// With @NSApplicationDelegateAdaptor, NSApp.delegate is SwiftUI's wrapper rather than this
     /// class, so `NSApp.delegate as? AppDelegate` fails; keep our own reference instead.
     private static weak var current: AppDelegate?
+    private static var appearanceStore: AppAppearanceStore?
+
+    static func configureAppearanceStore(_ store: AppAppearanceStore) {
+        appearanceStore = store
+    }
 
     static func applyKeepOnTop(_ keepOnTop: Bool) {
-        guard let panel = current?.panel else { return }
-        panel.level = keepOnTop ? .floating : .normal
-        panel.isFloatingPanel = keepOnTop
+        guard let window = current?.window else { return }
+        window.level = keepOnTop ? .floating : .normal
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.current = self
-        let p = NSPanel(
+        let p = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 900),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered, defer: false)
         p.title = "Photo Tagger"
         p.delegate = self
         let keepOnTop = UserDefaults.standard.object(forKey: Self.keepOnTopKey) as? Bool ?? true
         p.level = keepOnTop ? .floating : .normal
-        p.isFloatingPanel = keepOnTop
         p.hidesOnDeactivate = false
-        p.becomesKeyOnlyIfNeeded = true      // only takes keyboard focus for the text fields
         p.collectionBehavior = [.fullScreenAuxiliary]
         p.minSize = NSSize(width: 600, height: 400)
-        let forcedAppearance = UITestAppearance(arguments: ProcessInfo.processInfo.arguments)
-        if let forced = forcedAppearance {
-            p.appearance = NSAppearance(named: forced.appearanceName)
+        let forcedContrast = UITestAppearance(arguments: ProcessInfo.processInfo.arguments)
+        if forcedContrast?.increasesContrast == true, let forcedContrast {
+            p.appearance = NSAppearance(named: forcedContrast.appearanceName)
         }
-        p.contentView = FirstMouseHostingView(rootView: AnyView(ContentView().environmentObject(model)))
+        let sharedAppearance = Self.appearanceStore ?? AppAppearanceStore()
+        let hostingView = AppearanceHostingView(
+            rootView: AnyView(
+                ContentView()
+                    .environmentObject(model)
+                    .environmentObject(sharedAppearance)
+            )
+        )
+        hostingView.appearanceDidChange = { [weak sharedAppearance] effectiveAppearance in
+            sharedAppearance?.systemAppearanceDidChange(
+                to: effectiveAppearance,
+                source: "AppearanceHostingView.viewDidChangeEffectiveAppearance"
+            )
+        }
+        p.contentView = hostingView
+        sharedAppearance.systemAppearanceDidChange(
+            to: hostingView.effectiveAppearance,
+            source: "AppDelegate.applicationDidFinishLaunching"
+        )
         if !p.setFrameUsingName("PhotoTaggerPanel") { p.center() }
         p.setFrameAutosaveName("PhotoTaggerPanel")
-        p.orderFrontRegardless()
-        panel = p
+        window = p
+        p.makeKeyAndOrderFront(nil)
+        logLifecycle("did finish launching")
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        logLifecycle("application did become active")
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        logLifecycle("application did resign active")
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        logLifecycle("window became key")
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        logLifecycle("window resigned key")
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        logLifecycle("window became main")
+    }
+
+    func windowDidResignMain(_ notification: Notification) {
+        logLifecycle("window resigned main")
+    }
+
+    private func logLifecycle(_ event: String) {
+        let currentWindow = self.window
+        let menuTitles = NSApp.mainMenu?.items.map(\.title).joined(separator: ",") ?? "<nil>"
+        let active = NSApp.isActive
+        let policy = String(describing: NSApp.activationPolicy())
+        let isKey = currentWindow?.isKeyWindow ?? false
+        let isMain = currentWindow?.isMainWindow ?? false
+        let menuAvailable = NSApp.mainMenu != nil
+        let timestamp = Date.now.formatted(.iso8601)
+        let details = "\(timestamp) \(event); active=\(active); policy=\(policy); "
+            + "key=\(isKey); main=\(isMain); menuAvailable=\(menuAvailable); menuTitles=\(menuTitles)"
+        lifecycleLogger.info("\(details, privacy: .public)")
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        panel?.orderFrontRegardless()
+        window?.makeKeyAndOrderFront(nil)
         return true
     }
 
@@ -90,9 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // glass window) can trip that check and silently quit the app when a menu item is clicked.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Closing the main panel itself still quits the app.
+    /// Closing the main window itself still quits the app.
     func windowWillClose(_ notification: Notification) {
-        guard let closing = notification.object as? NSWindow, closing === panel else { return }
+        guard let closing = notification.object as? NSWindow, closing === window else { return }
         NSApp.terminate(nil)
     }
 }

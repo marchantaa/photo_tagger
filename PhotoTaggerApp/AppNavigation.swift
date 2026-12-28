@@ -58,42 +58,54 @@ enum AppSection: CaseIterable, Identifiable {
 
 struct AppNavBar: View {
     @Binding var selection: AppSection
-    let compact: Bool      // compact: only the selected item shows its label
+    let compact: Bool
+    var reviewReadyCount = 0
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: FrameWorkSpacing.xSmall) {
             ForEach(AppSection.visible) { item in
                 button(for: item)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Workspaces")
     }
 
     @ViewBuilder
     private func button(for item: AppSection) -> some View {
         let isSelected = item == selection
-        let base = Button {
+        Button {
             selection = item
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: FrameWorkSpacing.small) {
                 Image(systemName: item.symbol)
-                if !compact || isSelected { Text(item.title) }
+                if !compact || isSelected {
+                    Text(item.title)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                if item == .review, reviewReadyCount > 0 {
+                    FrameWorkCountBadge(count: reviewReadyCount, isEmphasized: isSelected)
+                }
             }
-            .font(.callout.weight(isSelected ? .semibold : .regular))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(isSelected ? Color.accentColor.opacity(0.22) : .clear))
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FrameWorkNavigationButtonStyle(isSelected: isSelected))
         .disabled(!item.isAvailable)
-        .opacity(item.isAvailable ? 1 : 0.45)
         .help(item.isAvailable ? item.title : "\(item.title): coming later")
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
+        .accessibilityValue(accessibilityValue(for: item, isSelected: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("workspaceNavigation.\(item.title)")
+    }
 
-        // ⌘1/⌘2 live in the menu bar (`SectionCommands`), which works even when the
-        // non-activating panel isn't the key window.
-        base
+    private func accessibilityValue(for item: AppSection, isSelected: Bool) -> String {
+        let reviewStatus = item == .review && reviewReadyCount > 0
+            ? "\(reviewReadyCount) items ready to apply"
+            : nil
+        let selectionStatus = isSelected ? "Selected" : nil
+        return [selectionStatus, reviewStatus].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

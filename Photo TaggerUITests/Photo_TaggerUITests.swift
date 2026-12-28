@@ -99,7 +99,68 @@ final class Photo_TaggerUITests: XCTestCase {
         attachScreenshot(named: "PhotoTagger-MissingKeywordWarning-LightMode")
     }
 
-    // MARK: Appearance passes (Dark Mode / Increase Contrast)
+    // MARK: Phase 01 appearance and shell
+
+    func testToolbarAppearanceChangesKeepWorkspaceAndDraftState() async throws {
+        try await launch(appearance: "light")
+        let tagSearch = element("tagKeywordSearchField")
+        try await require(tagSearch)
+        tagSearch.click()
+        tagSearch.typeText("Football")
+
+        try await selectToolbarAppearance("dark")
+        XCTAssertTrue(app.buttons["workspaceNavigation.Tag"].isSelected)
+        XCTAssertTrue(text(of: tagSearch).contains("Football"), text(of: tagSearch))
+
+        let filters = app.buttons["workspaceNavigation.Filters"]
+        try await require(filters)
+        filters.click()
+        XCTAssertTrue(filters.isSelected)
+
+        try await selectToolbarAppearance("system")
+        XCTAssertTrue(filters.isSelected)
+
+        let tag = app.buttons["workspaceNavigation.Tag"]
+        tag.click()
+        XCTAssertTrue(text(of: tagSearch).contains("Football"), text(of: tagSearch))
+    }
+
+    func testNativeViewAppearanceMenuSharesToolbarPreference() async throws {
+        try await launch(appearance: "light")
+        let viewMenu = app.menuBars.menuBarItems["View"]
+        try await require(viewMenu)
+        viewMenu.click()
+
+        let appearanceSubmenu = app.menuItems["Appearance"].firstMatch
+        try await require(appearanceSubmenu)
+        appearanceSubmenu.hover()
+        let dark = app.menuItems["Dark"].firstMatch
+        try await require(dark)
+        dark.click()
+
+        let selector = element("appearanceToolbarMenu")
+        XCTAssertTrue(text(of: selector).contains("Dark"), text(of: selector))
+        selector.click()
+        let light = app.menuItems["Light"].firstMatch
+        try await require(light)
+        light.click()
+        XCTAssertTrue(text(of: selector).contains("Light"), text(of: selector))
+    }
+
+    func testAllWorkspaceNavigationRemainsAvailable() async throws {
+        try await launch(appearance: "system")
+        let sections = [
+            "Tag", "Filters", "Intelligence", "Review", "Dashboard", "Settings"
+        ]
+
+        for section in sections {
+            let navigationItem = app.buttons["workspaceNavigation.\(section)"]
+            try await require(navigationItem)
+            navigationItem.click()
+            XCTAssertTrue(navigationItem.isSelected, "\(section) should be the active workspace")
+            XCTAssertTrue(element("appearanceToolbarMenu").exists)
+        }
+    }
 
     func testMissingKeywordWarningInDarkMode() async throws {
         try await launch(scenario: "missingKeywordWarning", appearance: "dark")
@@ -194,6 +255,16 @@ final class Photo_TaggerUITests: XCTestCase {
         let button = app.buttons["Filters"].firstMatch
         try await require(button)
         button.click()
+    }
+
+    private func selectToolbarAppearance(_ appearance: String) async throws {
+        let selector = element("appearanceToolbarMenu")
+        try await require(selector)
+        selector.click()
+        let option = app.menuItems[appearance.capitalized].firstMatch
+        try await require(option)
+        option.click()
+        XCTAssertTrue(text(of: selector).contains(appearance.capitalized), text(of: selector))
     }
 
     private func element(_ identifier: String) -> XCUIElement {

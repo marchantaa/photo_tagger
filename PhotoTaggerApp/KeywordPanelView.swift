@@ -124,6 +124,7 @@ struct KeywordPanelView: View {
 
             TextField("Filter…", text: $filter)
                 .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("tagKeywordSearchField")
                 .frame(width: 160)
 
             TextField("New keyword", text: $newKeyword)

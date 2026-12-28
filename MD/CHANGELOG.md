@@ -1,6 +1,29 @@
+## 2026-12-28 — Phase 01 final acceptance and checkpoint preparation
+
+- Recorded Phase 01 as **ACCEPTED — PASS WITH DEFERRALS** after ChatGPT architect acceptance and Grok's final independent visual sign-off; no known shared-shell visual blockers remain.
+- Preserved final counts: Andy menu 10/10, V1 8/8, V2 14/14; Claude appearance regression 7/7; Grok accepted all six final menu screenshots.
+- Kept build and unit verification runs distinct: compile-only build 0 errors; latest targeted appearance tests 6/6; previous corrective targeted tests 126/126; earlier unit-only regression 186 cases, zero failures.
+- Preserved D6 Tag overflow for Phase 02 and D7 Filters clipping for Phase 03, with D7 attribution unresolved and Open in Tag Queue width pressure called out.
+- Recorded limitations without upgrading them to passes. No standalone Grok final report was available; the supplied sign-off summary is attributed accurately.
+- Prepared Phase 02 Tag workspace redesign handoff. No Phase 02 implementation, remote push, production install, Photos write, or automated UI test was performed.
+
+## 2026-12-28 — D4 / R1 inline menu hierarchy correction
+
+- `PhotoTaggerApp/AppearanceControls.swift`: explicitly set both existing appearance Pickers to `.pickerStyle(.inline)`. This corrects the Picker's adaptive submenu presentation inside the toolbar and native View menus while retaining the shared `AppAppearanceStore`, native selection state, persistence, and accessibility labels. No other source file or design component changed.
+- Root cause confirmed from source and Grok's six screenshot recheck: a labeled Picker nested inside each explicit Menu was rendered as an additional interactive submenu row.
+- Previously accepted V1 checkmarks and V2 toolbar remain accepted and preserved (Andy 8/8 and 14/14, Claude 7/7, Grok V1/V2 PASS). D4/R1 graphical confirmation remains pending after this source correction.
+- Compile-only Xcode build passed with 0 errors. After confirming the `PhotoTaggerTests` target, six relevant `AppearancePreferenceTests` passed, 0 failed. Automated UI tests were not selected. Human graphical verification remains pending.
+
 # Changelog
 
 All notable project changes are recorded here. This begins with the PhotoTagger Extreme planning and baseline work.
+
+## 2026-12-28 — Phase 01 final targeted visual corrections
+
+- `PhotoTaggerApp/AppearanceControls.swift`: replaced manually drawn menu checkmarks with inline native `Picker` selection in both the toolbar and View > Appearance menus. Both bindings use the existing shared `AppAppearanceStore` and `store.select(_:)`.
+- `PhotoTaggerApp/FrameWorkDesignSystem.swift` and `PhotoTaggerApp/AppearanceControls.swift`: constrained the shared live status label to one line with a modest 0.85 minimum text scale and reduced its horizontal capsule padding to keep the toolbar stable at the 600 pt minimum.
+- `QA/Phase01/Final/SCREENSHOT_MANIFEST.md`: verified all 30 image pixel dimensions and clarified region versus parent-window dimensions.
+- Verified: Xcode compile-only build passed with 0 errors. Restricted `PhotoTaggerTests` run passed 126 cases, 0 failed, 0 skipped. Human graphical verification remains required; UI tests remain suspended.
 
 ## 2026-12-27 — Phase 7+: Custom keyword alias teaching
 
@@ -213,3 +236,81 @@ Test photo left with no keywords (verified in Photos). Step 1 remains open for t
 - Recorded the existing app as Git baseline commit `8308e33` (`Baseline existing Photo Tagger app`).
 - Added `.gitignore` rules for Xcode user state, build products, and Finder metadata.
 - Built the existing `Photo Tagger` scheme successfully. No application source code was changed.
+
+## 2026-12-27 — Phase 00 FrameWork Studio baseline
+
+- Recorded verified project, Git, architecture, backup, build and test baseline in `MD/` and `QA/`.
+- Copied the approved FrameWork Studio HTML prototype and Decision Guide into `Design/`.
+- Added the phased modernization roadmap and Phase 01 shared appearance plan.
+- No production source behavior changed; no commit or push.
+
+## 2026-12-27 — Phase 01 shared shell and appearance
+
+- Added centralized FrameWork Studio light/dark palettes, typography, spacing, radii, semantic states, button styles, navigation styles, status indicators, count badges, section headers, cards, and a reusable search field.
+- Added a persisted System/Light/Dark app appearance preference shared by the application toolbar and native View > Appearance menu.
+- Styled the shared top navigation, added a live keyword-count status and review-ready badge, and kept all six workspaces in the existing content/state tree.
+- Added four appearance preference tests and three shell/navigation UI tests. Full suite: 196 passed.
+
+## 2026-12-27 — Startup crash investigation
+
+- Preserved two AppKit startup crash reports and the unified log for incident `9120BBDC-4DA0-4397-9596-854B5E19959E` in `QA/Phase01/Incidents/`.
+- Confirmed both crashes followed direct execution of the app's Mach-O executable from the Codex command environment. The first was the Phase 01 Debug build with `-uiTesting YES -uiAppearance light`; the second was an isolated Phase 00 baseline Debug build with the same arguments. Both aborted during AppKit/LaunchServices registration before SwiftUI app initialization. Phase 00 reproduces, so Phase 01 changes are not required to trigger this failure.
+- Unified log records `_RegisterApplication(), unable to get application ASN from launchservicesd ... aborting.` `open -na` returned `kLSNoExecutableErr` in this environment. Diagnosis: high confidence that this automated launch context lacks a valid LaunchServices app registration; no source change is supported by the evidence.
+- Per development rules, direct app invocation, temporary app launches and UI tests are suspended pending Andy's manual Xcode Command-R result. Existing automated results (196 passed, including UI tests) are pre-suspension and are not visual acceptance. See `QA/PHASE_01_STARTUP_CRASH.md`.
+- Build passed. Required desktop screenshots and final visual comparison remain blocked by the headless macOS capture environment; see `QA/PHASE_01_REPORT.md`.
+
+## 2026-12-27 — Phase 01 resume and startup incident closure
+
+- Andy performed five independent cold launches through Xcode Command-R: 5 passed, 0 failed, 0 crashes. Closed the startup incident as a direct-launch environment limitation. The two Codex direct-executable failures and isolated Phase 00 reproduction remain evidence of that launch-path limitation; the exact underlying system failure mechanism is unconfirmed. No crash-driven source repair or rollback was made.
+- Latest Xcode compile-only build passed with 0 errors. Fresh isolated Phase 01 appearance unit tests: 4 passed, 0 failed, 0 skipped. UI tests were not run.
+- Preserved the earlier 196/196 test result as historical evidence only; it is not a fresh test result.
+- Updated acceptance status, QA report, current status, startup incident disposition, and independent QA handoff. Remaining work is screenshot capture plus visual, resizing, keyboard/focus, VoiceOver, contrast, System-following, and persistence review. Automated UI testing remains suspended until a supported UI-test launch mechanism is verified.
+- No production Photos metadata, personalization, or saved user data was intentionally changed. No commit, push, install, or Phase 02 work.
+
+## 2026-12-28 — Phase 01 corrective implementation
+
+- Corrected System palette resolution using the current effective AppKit appearance, with SwiftUI environment fallback and unit coverage for Aqua/Dark Aqua mapping.
+- Kept the selected compact navigation label at intrinsic width, made workspace/selection accessibility semantics explicit, and retained library status in the compact shell.
+- Flattened the toolbar and native appearance choices so each mode is a direct menu item with the active choice marked.
+- Compared Tag and Filters layout changes with baseline `751c2f7`; Tag toolbar controls and Filters pane sizing are unchanged, while a new side-by-side Filters preview action could affect intrinsic width. D6/D7 remain deferred to their dedicated workspace phases.
+
+## 2026-12-28 — Phase 01 final acceptance reconciliation
+
+- Recorded Andy's completed human acceptance: D8 activation 6/6, read-only Photos integration 7/7, D4 native appearance menu structure/checkmarks/synchronization/System selection PASS, D5 healthy status visibility/tooltip PASS, D1 appearance regression 8/8, D2 responsive navigation 9/9, and persistence 7/7. The initially reported Light-to-System failure was an accidental selection and was explicitly corrected. Earlier D1 failure evidence remains historical and is superseded by this acceptance result.
+- Manual VoiceOver was explicitly waived for Phase 01; it is not reported as passed. Increase Contrast, Reduce Motion, Dynamic Type, and Full Keyboard Access checks remain unperformed.
+- Latest compile-only build: 0 errors. Explicit `PhotoTaggerTests` execution: 186 passed, 0 failed, 0 skipped. An unrestricted scheme run was canceled after entering the suspended UI test target and is not a completed test result.
+- D6 source comparison to `751c2f7`: `KeywordPanelView.swift` has only the search accessibility identifier; Tag toolbar layout is unchanged. Formally defer Tag overflow repair to Phase 02. D7 Filters three-pane structure and width constraints are unchanged, but Phase 01 adds a second adjacent preview action that may increase intrinsic width. Attribute remains unresolved; defer Filters repair to Phase 03 pending before/after comparison.
+- Historical screenshots remain in `QA/Phase01/Screenshots/` (55 captures). No current corrected-build screenshots were supplied. See `QA/PHASE_01_FINAL_ACCEPTANCE.md` for missing evidence and the consolidated Grok audit brief. Phase 01 remains `BLOCKED_HUMAN` until that review is complete.
+- Xcode build passed with 0 errors; focused appearance tests passed 5/5. UI tests were not run. See `QA/PHASE_01_CORRECTIVE_IMPLEMENTATION.md`.
+- Preserved historical QA and screenshot evidence. No app launch, commit, push, install, or Phase 02 work.
+
+## 2026-12-28 — Phase 01 corrective follow-up
+
+- View menu: single "Appearance" submenu with System/Light/Dark and checkmarks; the toolbar selector is unchanged.
+- Library status: tooltips for healthy and loading states (unavailable already had one).
+- Static review of R1/R3/R4 found no concrete defect. Build passed; 5 appearance tests passed.
+
+## 2026-12-28 — D8 application activation/native menu investigation
+
+- Recorded the human-confirmed failure to restore Photo Tagger's native menu after returning from another app as D8.
+- Compared `PhotoTaggerApp.swift` to Phase 00 baseline `751c2f7`: the `.nonactivatingPanel` style and `orderFrontRegardless()` presentation predate Phase 01. No Phase 01 activation-policy override, explicit activation call, menu replacement, or menu lifecycle change was found. The appearance bridge only publishes effective appearance and does not manipulate activation.
+- Added targeted unified logging for app activation/deactivation, panel key status, activation policy, app active state, and native main-menu presence/titles. No behavioral workaround was applied because runtime activation and menu registration remain unverified and the existing non-stealing panel behavior must be preserved.
+- Supported Xcode build passed with 0 errors; focused `AppearancePreferenceTests` passed 6/6. UI tests were not run and the app was not launched.
+- Related D4 checkmark/System selection and D5 tooltip observations remain open; D7 attribution remains unresolved. D8 was prioritized and none of those findings was modified here.
+- Cause remains unresolved pending Xcode-hosted graphical verification. D1 appearance behavior and workspace state remain acceptance requirements.
+
+
+## 2026-12-28 — D1 startup lifecycle correction
+
+- `PhotoTaggerApp/AppearancePreference.swift`: removed the early `NSApp.effectiveAppearance` dereference from `AppAppearanceStore.init`; the store uses a safe Light fallback when no AppKit appearance is available.
+- `PhotoTaggerApp/PhotoTaggerApp.swift`: after the hosting view is attached during `applicationDidFinishLaunching`, seeds the shared store from the view's effective appearance. Preserved the event-driven `viewDidChangeEffectiveAppearance()` update path.
+- `PhotoTaggerTests/AppearancePreferenceTests.swift`: added unavailable-appearance fallback and subsequent appearance-resolution coverage.
+- **Verified:** Xcode build passed (0 errors); focused appearance tests passed 6/6. No app launch or UI tests. Human Xcode Command-R startup verification remains required; see `QA/PHASE_01_CORRECTIVE_IMPLEMENTATION.md`.
+
+## 2026-12-28 — D8 normal activating window
+
+- Confirmed Photos selection, tagging, and read-only library access do not depend on a nonactivating panel; nonactivation only supported the previous Photos-frontmost workflow.
+- Replaced the nonactivating panel configuration with a standard titled `NSWindow`; launch and Dock reopen bring it key and forward through normal window behavior. Preserved the SwiftUI root, Photos integrations, frame autosave name, sizing, Keep on Top preference, appearance store, and workspace state owners.
+- Corrected confirmed double-escaped Swift interpolation in appearance lifecycle diagnostics.
+- Xcode compile-only build passed with 0 errors. An initial unrestricted scheme run entered `Photo TaggerUITests` and was canceled; that interrupted run has no completed result. The follow-up explicitly selected only `PhotoTaggerTests` and passed 186 cases (0 failures). Human graphical acceptance is required before closing D8.
+- No app launch, production Photos metadata write, commit, push, install, or Phase 02 work.

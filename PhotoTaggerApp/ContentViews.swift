@@ -7,6 +7,7 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject var model: TaggerModel
+    @EnvironmentObject private var appearanceStore: AppAppearanceStore
     @State private var section: AppSection = .tag
     @State private var compact = false
     @State private var tagFilter = ""
@@ -23,56 +24,63 @@ struct ContentView: View {
         : SavedFilterLibrary.makeDefault()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                AppNavBar(selection: $section, compact: compact)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            Divider()
+        FrameWorkTheme(appearance: appearanceStore.preference) {
+            VStack(spacing: 0) {
+                HStack(spacing: FrameWorkSpacing.medium) {
+                    AppNavBar(
+                        selection: $section,
+                        compact: compact,
+                        reviewReadyCount: reviewStore.readyToApplyCount
+                    )
+                    Spacer(minLength: FrameWorkSpacing.small)
+                    LibraryStatusSummary(model: model)
+                    AppAppearanceSelector(store: appearanceStore)
+                }
+                .padding(.horizontal, FrameWorkSpacing.medium)
+                .padding(.vertical, FrameWorkSpacing.small)
+                .background { FrameWorkToolbarBackground() }
+                Divider()
 
-            switch section {
-            case .filters:
-                FiltersModeView(
-                    draft: $filterDraft,
-                    preview: $filterPreview,
-                    savedFilters: savedFilters,
-                    onSwitchToTag: { section = .tag }
-                )
-            case .intelligence:
-                IntelligenceModeView(personalization: personalization) { proposals in
-                    reviewStore.loadProposals(proposals, currentItems: model.items)
-                    section = .review
+                switch section {
+                case .filters:
+                    FiltersModeView(
+                        draft: $filterDraft,
+                        preview: $filterPreview,
+                        savedFilters: savedFilters,
+                        onSwitchToTag: { section = .tag }
+                    )
+                case .intelligence:
+                    IntelligenceModeView(personalization: personalization) { proposals in
+                        reviewStore.loadProposals(proposals, currentItems: model.items)
+                        section = .review
+                    }
+                case .review:
+                    ReviewCenterView(store: reviewStore, personalization: personalization) {
+                        section = .intelligence
+                    }
+                case .dashboard:
+                    DashboardView(
+                        store: reviewStore,
+                        onOpenIntelligence: { section = .intelligence },
+                        onOpenReview: { section = .review }
+                    )
+                case .settings:
+                    SettingsView(personalization: personalization)
+                default:
+                    // Tag is also the fallback for sections that aren't available yet.
+                    KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
                 }
-            case .review:
-                ReviewCenterView(store: reviewStore, personalization: personalization) {
-                    section = .intelligence
-                }
-            case .dashboard:
-                DashboardView(
-                    store: reviewStore,
-                    onOpenIntelligence: { section = .intelligence },
-                    onOpenReview: { section = .review }
-                )
-            case .settings:
-                SettingsView(personalization: personalization)
-            default:
-                // Tag is also the fallback for sections that aren't available yet.
-                KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
             }
-        }
-        .frame(minWidth: 600, minHeight: 400)
-        .onGeometryChange(for: Bool.self) { $0.size.width < 860 } action: { compact = $0 }
-        .onAppear {
-            // UI tests can pin Light Mode for screenshots, whatever the system setting is.
-            if UITestLaunch.current.forcesLightAppearance { NSApp.appearance = NSAppearance(named: .aqua) }
-            if UITestLaunch.current.isEnabled { Self.surfacePanelForUITests() }
-        }
-        .task { await model.pollLoop() }
-        .task {
-            for await note in NotificationCenter.default.notifications(named: .showSection) {
-                if let target = note.object as? AppSection, target.isAvailable { section = target }
+            .frame(minWidth: 600, minHeight: 400)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 860 } action: { compact = $0 }
+            .onAppear {
+                if UITestLaunch.current.isEnabled { Self.surfacePanelForUITests() }
+            }
+            .task { await model.pollLoop() }
+            .task {
+                for await note in NotificationCenter.default.notifications(named: .showSection) {
+                    if let target = note.object as? AppSection, target.isAvailable { section = target }
+                }
             }
         }
     }
