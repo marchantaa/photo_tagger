@@ -10,6 +10,7 @@ final class ThumbnailLoader {
 
     /// `id` may be a bare asset UUID ("ABC-123") or a Photos media item id ("ABC-123/L0/001").
     func thumbnail(for id: String, libraryPath: String) -> NSImage? {
+        guard PhotosBoundaryAudit.permit(.thumbnail) else { return nil }
         if libraryPath != cachedLibraryPath {
             cache.removeAll()
             cachedLibraryPath = libraryPath

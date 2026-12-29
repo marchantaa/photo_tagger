@@ -8,7 +8,8 @@ enum PhotosAutomation {
     /// Runs an AppleScript. If Photos doesn't answer within `timeout` seconds the request is
     /// cancelled and err = "TIMEOUT", so one slow answer can never freeze the app.
     nonisolated static func runOSA(_ source: String, timeout: Double = 6) async -> (String, String) {
-        await Task.detached {
+        guard PhotosBoundaryAudit.permit(.automation) else { return ("", "ISOLATED") }
+        return await Task.detached {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
@@ -46,9 +47,24 @@ enum PhotosAutomation {
         while s.hasSuffix("\n") { s.removeLast() }
         return s.split(separator: "\u{1E}").compactMap { rec in
             let parts = rec.split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init)
-            guard let id = parts.first, !id.isEmpty else { return nil }
-            return SelectedItem(id: id, keywords: Array(parts.dropFirst()).filter { !$0.isEmpty })
+            guard let header = parts.first, !header.isEmpty else { return nil }
+            let identity = header.split(separator: "\u{1D}", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let id = identity.first, !id.isEmpty else { return nil }
+            let filename = identity.count > 1 && !identity[1].isEmpty ? identity[1] : nil
+            return SelectedItem(id: id, keywords: Array(parts.dropFirst()).filter { !$0.isEmpty }, filename: filename)
         }
+    }
+
+    /// The first record contains the number of selected Photos items. A missing
+    /// record or duplicate ID makes the response incomplete.
+    static func parseSelectionSnapshot(_ raw: String) -> (items: [SelectedItem], state: SelectionReadState) {
+        guard let separator = raw.firstIndex(of: "\u{1E}"),
+              let expected = Int(raw[..<separator]), expected >= 0 else { return ([], .incomplete) }
+        let items = parseSelection(String(raw[raw.index(after: separator)...]))
+        guard items.count == expected, Set(items.map(\.id)).count == items.count else {
+            return ([], .incomplete)
+        }
+        return (items, .valid)
     }
 
     nonisolated static func friendlyError(_ err: String) -> String {
@@ -88,13 +104,18 @@ enum PhotosAutomation {
         if theId is not "" then
             tell application "Photos" to set kws to keywords of media item id theId
             if kws is missing value then set kws to {}
-            set out to out & theId
+            set sourceName to ""
+            try
+                tell application "Photos" to set sourceName to filename of media item id theId
+                if sourceName is missing value then set sourceName to ""
+            end try
+            set out to out & theId & (character id 29) & (sourceName as text)
             repeat with k in kws
                 set out to out & US & (k as text)
             end repeat
             set out to out & RS
         end if
     end repeat
-    return out
+    return ((count of sel) as text) & RS & out
     """#
 }

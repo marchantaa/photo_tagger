@@ -1,8 +1,109 @@
 import SwiftUI
 
-enum TagWorkspacePane: String {
+enum TagWorkspacePane: String, Equatable {
     case categoryRail
     case inspector
+
+    var title: String { self == .categoryRail ? "Categories" : "Selection" }
+    var accessibilityID: String { "tagDrawer.\(rawValue)" }
+    var openingHelp: String { "Open the \(title) drawer" }
+}
+
+/// One owner coordinates the mutually exclusive Tag workspace presentations.
+enum TagWorkspacePresentation: Equatable {
+    case none
+    case drawer(TagWorkspacePane)
+    case newKeyword
+
+    var drawerPane: TagWorkspacePane? {
+        guard case let .drawer(pane) = self else { return nil }
+        return pane
+    }
+
+    static func requestingDrawer(_ pane: TagWorkspacePane, while current: Self) -> Self {
+        guard current != .newKeyword else { return .none }
+        if case let .drawer(openPane) = current {
+            return openPane == pane ? .none : .drawer(pane)
+        }
+        return .drawer(pane)
+    }
+
+    func afterNavigation(from oldSection: AppSection, to newSection: AppSection) -> Self {
+        if oldSection == .tag && newSection != .tag && drawerPane != nil { return .none }
+        return self
+    }
+
+    static func outsideDismissal(from current: Self) -> Self {
+        guard current != .none else { return current }
+        return .none
+    }
+}
+
+/// A selection must be complete and current before a keyword can be applied.
+enum SelectionReadState: Equatable {
+    case refreshing, valid, invalid, incomplete
+}
+
+struct SelectionScopePresentation: Equatable {
+    let state: SelectionReadState
+    let count: Int
+
+    var allowsTagging: Bool { state == .valid && count > 0 }
+
+    var title: String {
+        switch state {
+        case .refreshing: "Refreshing selection"
+        case .invalid: "Selection unavailable"
+        case .incomplete: "Incomplete selection"
+        case .valid: count > 0 ? "\(count) selected" : "No photos selected"
+        }
+    }
+}
+
+struct NewKeywordIntent: Equatable {
+    private(set) var ids: Set<String>?
+    private(set) var requiresConfirmation = false
+    private(set) var submissionRejected = false
+
+    init() {}
+
+    static func validIDs(_ items: [SelectedItem], state: SelectionReadState) -> Set<String>? {
+        guard state == .valid, !items.isEmpty else { return nil }
+        let ids = Set(items.map(\.id))
+        guard ids.count == items.count,
+              ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+        return ids
+    }
+
+    mutating func capture(_ items: [SelectedItem], state: SelectionReadState) {
+        ids = Self.validIDs(items, state: state)
+        requiresConfirmation = ids == nil
+        submissionRejected = false
+    }
+
+    mutating func rejectSubmission() {
+        requiresConfirmation = true
+        submissionRejected = true
+    }
+
+    mutating func observe(_ items: [SelectedItem], state: SelectionReadState) {
+        guard ids != nil, state != .refreshing else { return }
+        if Self.validIDs(items, state: state) != ids {
+            requiresConfirmation = true
+            submissionRejected = false
+        }
+    }
+
+    func matches(_ items: [SelectedItem], state: SelectionReadState) -> Bool {
+        guard !requiresConfirmation, let ids, let current = Self.validIDs(items, state: state) else { return false }
+        return ids == current
+    }
+
+    mutating func clear() {
+        ids = nil
+        requiresConfirmation = false
+        submissionRejected = false
+    }
 }
 
 enum TagWorkspaceFocus: Hashable {
@@ -12,6 +113,7 @@ enum TagWorkspaceFocus: Hashable {
     case dividerRail
     case dividerInspector
     case filterField
+    case newKeywordTrigger
     case newKeywordField
 }
 

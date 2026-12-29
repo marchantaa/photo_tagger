@@ -14,7 +14,6 @@ struct ReviewCenterView: View {
 
     @State private var showingConfirm = false
     @State private var isApplying = false
-    @State private var applySummary: String?
 
     private var pendingChanges: [ReviewKeywordChange] {
         store.buildPendingApplyChanges()
@@ -27,18 +26,14 @@ struct ReviewCenterView: View {
             if showingConfirm {
                 confirmationPanel
             }
-            if let applySummary {
-                Label {
-                    Text(applySummary).foregroundStyle(.primary)
-                } icon: {
-                    Image(systemName: "info.circle").foregroundStyle(.secondary)
-                }
-                .font(.caption)
-            }
+            KeywordFeedbackView(model: model)
             content
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: model.lastRecoveryFeedback?.id, initial: true) { _, _ in
+            for recovery in model.keywordRecoveryHistory { store.recordRecovery(recovery.result) }
+        }
     }
 
     // MARK: Header
@@ -53,6 +48,7 @@ struct ReviewCenterView: View {
             }
 
             Spacer()
+            KeywordUndoControl(model: model, compact: true)
 
             if !store.items.isEmpty {
                 Button("Accept High") {
@@ -83,6 +79,8 @@ struct ReviewCenterView: View {
         if store.appliedCount > 0 { parts.append("\(store.appliedCount) applied") }
         if store.skippedCount > 0 { parts.append("\(store.skippedCount) skipped") }
         if store.failedCount > 0 { parts.append("\(store.failedCount) failed") }
+        let uncertain = store.items.filter { if case .uncertain = $0.outcome { return true }; return false }.count
+        if uncertain > 0 { parts.append("\(uncertain) need verification") }
         return parts.joined(separator: " · ")
     }
 
@@ -164,7 +162,7 @@ struct ReviewCenterView: View {
                             item: item,
                             thumbnail: model.thumbnail(for: item.assetID),
                             store: store,
-                            isDisabled: isApplying
+                            isDisabled: isApplying || item.needsVerification
                         )
                     }
                 }
@@ -179,23 +177,10 @@ struct ReviewCenterView: View {
         isApplying = true
         showingConfirm = false
         let outcomes = await model.applyReviewKeywords(changes)
-        var applied = 0
-        var failed = 0
         for change in changes {
-            let outcome = outcomes[change.assetID] ?? .failed("No response")
-            store.recordOutcome(assetID: change.assetID, outcome: outcome)
-            switch outcome {
-            case .applied: applied += 1
-            case .failed: failed += 1
-            default: break
-            }
+            store.recordOutcome(assetID: change.assetID, outcome: outcomes[change.assetID] ?? .failed("No response"))
         }
         personalization?.recordReviewOutcomes(for: store.items, outcomes: outcomes)
-        if failed == 0 {
-            applySummary = "Applied keywords to \(applied) \(applied == 1 ? "photo" : "photos"). Use Undo in Tag mode to revert."
-        } else {
-            applySummary = "Applied to \(applied) \(applied == 1 ? "photo" : "photos"); \(failed) failed. Check each card for details."
-        }
         isApplying = false
     }
 }
@@ -344,6 +329,10 @@ private struct ReviewItemCard: View {
             Text("Skipped")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+        case .uncertain(let why):
+            Label("Needs verification: \(why)", systemImage: "exclamationmark.triangle")
+                .font(.caption2)
+                .foregroundStyle(.orange)
         case .failed(let why):
             Label {
                 Text("Failed: \(why)").foregroundStyle(.primary)

@@ -48,7 +48,7 @@ nonisolated struct DashboardSnapshot: Equatable, Sendable {
 
         for item in reviewItems {
             switch item.outcome {
-            case .pending: pending += 1
+            case .pending, .uncertain: pending += 1
             case .applied: applied += 1
             case .skipped: skipped += 1
             case .failed(let message):

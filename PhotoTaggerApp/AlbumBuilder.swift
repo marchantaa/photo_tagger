@@ -6,14 +6,29 @@ import Foundation
 // so tests can substitute a recorder and no real Photos writes happen in tests.
 
 nonisolated protocol PhotosScripting: Sendable {
+    var isLive: Bool { get }
     /// Runs an AppleScript and returns (stdout, stderr). A non-empty stderr means it failed;
     /// "TIMEOUT" means Photos didn't answer in time.
     func run(_ source: String, timeout: Double) async -> (out: String, err: String)
 }
 
+extension PhotosScripting {
+    var isLive: Bool { false }
+}
+
 /// The real implementation: `/usr/bin/osascript` via `PhotosAutomation.runOSA`.
 nonisolated struct LivePhotosScripting: PhotosScripting {
+    let isLive = true
+    private let permitted: Bool
+    init() {
+        PhotosBoundaryAudit.record(.scripting, .construction)
+        permitted = !AppExecutionMode.current.isolatesPhotosServices
+    }
     func run(_ source: String, timeout: Double) async -> (out: String, err: String) {
+        guard permitted else {
+            PhotosBoundaryAudit.record(.scripting, .rejected)
+            return ("", "ISOLATED")
+        }
         let (out, err) = await PhotosAutomation.runOSA(source, timeout: timeout)
         return (out, err)
     }
@@ -36,11 +51,18 @@ nonisolated struct AlbumBuilder: Sendable {
     let scripting: any PhotosScripting
     var chunkSize = 100
 
+    private func permitOperation() -> Bool {
+        if scripting.isLive { return PhotosBoundaryAudit.permit(.album) }
+        PhotosBoundaryAudit.record(.album, .synthetic)
+        return true
+    }
+
     /// Photos media item id for a library asset UUID.
     static func mediaItemID(_ uuid: String) -> String { uuid + "/L0/001" }
 
     /// Whether a top-level album with this name exists. `nil` when Photos couldn't be asked.
     func albumExists(_ name: String) async -> Bool? {
+        guard permitOperation() else { return nil }
         let q = PhotosAutomation.asQuote(name)
         let (out, err) = await scripting.run(
             "tell application \"Photos\" to return (exists album \(q)) as text", timeout: 10)
@@ -61,6 +83,7 @@ nonisolated struct AlbumBuilder: Sendable {
         uuids: [String],
         progress: @escaping @Sendable (_ added: Int, _ total: Int) async -> Void = { _, _ in }
     ) async -> Result<AlbumBuildResult, AlbumBuildFailure> {
+        guard permitOperation() else { return .failure(AlbumBuildFailure(rawError: "ISOLATED")) }
         let q = PhotosAutomation.asQuote(name)
         let reset = """
         tell application "Photos"
@@ -93,6 +116,7 @@ nonisolated struct AlbumBuilder: Sendable {
 
     /// Brings Photos forward and shows the album. Failures are ignored; the album still exists.
     func reveal(_ name: String) async {
+        guard permitOperation() else { return }
         let q = PhotosAutomation.asQuote(name)
         _ = await scripting.run("tell application \"Photos\"\nactivate\nspotlight album \(q)\nend tell\nreturn \"ok\"",
                                 timeout: 6)

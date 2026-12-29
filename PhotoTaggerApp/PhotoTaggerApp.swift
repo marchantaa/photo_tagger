@@ -30,19 +30,23 @@ struct PhotoTaggerApp: App {
 
     @MainActor
     init() {
-        let launch = UITestLaunch.current
+        let executionMode = AppExecutionMode.current
         let store: AppAppearanceStore
 
-        if launch.isEnabled {
+        if executionMode == .hostedXCTest {
+            store = AppAppearanceStore(defaults: HostedDefaults.application.defaults)
+        } else if executionMode == .uiTest {
             guard let defaults = UserDefaults(suiteName: AppAppearancePreference.uiTestSuiteName) else {
                 preconditionFailure("The isolated appearance test defaults suite is unavailable.")
             }
             defaults.removePersistentDomain(forName: AppAppearancePreference.uiTestSuiteName)
-            let override = AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
+            let override = executionMode == .uiTest
+                ? AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
+                : nil
             store = AppAppearanceStore(defaults: defaults, initialPreference: override)
         } else {
             #if DEBUG
-            if NativeQALaunch.current.isEnabled {
+            if executionMode == .nativeQA {
                 let defaults = UserDefaults(suiteName: NativeQALaunch.defaultsSuite) ?? UserDefaults()
                 let override = AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
                 store = AppAppearanceStore(defaults: defaults, initialPreference: override)
@@ -117,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controls.makeKeyAndOrderFront(nil)
     }
     #endif
-    private let model = TaggerModel()
+    private let model = TaggerModel(executionMode: .current)
     private let lifecycleLogger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "PhotoTagger",
         category: "ApplicationLifecycle"
@@ -182,17 +186,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #else
         let frameName = "PhotoTaggerPanel"
         #endif
-        if !p.setFrameUsingName(frameName) { p.center() }
-        p.setFrameAutosaveName(frameName)
+        if AppExecutionMode.current == .hostedXCTest {
+            p.center()
+        } else {
+            if !p.setFrameUsingName(frameName) { p.center() }
+            p.setFrameAutosaveName(frameName)
+        }
         #if DEBUG
-        if NativeQALaunch.current.isEnabled {
+        if AppExecutionMode.current == .nativeQA {
             p.title = "Photo Tagger · ISOLATED NATIVE QA"
         }
         #endif
         window = p
         p.makeKeyAndOrderFront(nil)
         #if DEBUG
-        if NativeQALaunch.current.isEnabled {
+        if AppExecutionMode.current == .nativeQA {
             NativeQALayoutProbe.shared.mainWindow = p
             nativeQAObserver = NotificationCenter.default.addObserver(
                 forName: .nativeQAShowControls, object: nil, queue: .main

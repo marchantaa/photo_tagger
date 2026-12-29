@@ -264,4 +264,13 @@ struct TagWorkspaceLayoutTests {
         #expect(accounting.representedCount + accounting.overflowCount == 6)
         #expect(SelectionThumbnailAccounting(selectedCount: -3, slotAvailability: []).selectedCount == 0)
     }
+
+    @Test func drawerControlsUseConsistentAccessibleNames() {
+        #expect(TagWorkspacePane.categoryRail.title == "Categories")
+        #expect(TagWorkspacePane.categoryRail.accessibilityID == "tagDrawer.categoryRail")
+        #expect(TagWorkspacePane.inspector.title == "Selection")
+        #expect(TagWorkspacePane.inspector.accessibilityID == "tagDrawer.inspector")
+        #expect(TagWorkspacePane.inspector.openingHelp == "Open the Selection drawer")
+    }
+
 }

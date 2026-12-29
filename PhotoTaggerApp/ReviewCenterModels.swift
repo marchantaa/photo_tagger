@@ -18,6 +18,7 @@ nonisolated enum ReviewOutcome: Equatable, Codable, Sendable {
     case applied(added: [String])
     case skipped
     case failed(String)
+    case uncertain(String)
 
     var label: String {
         switch self {
@@ -26,6 +27,7 @@ nonisolated enum ReviewOutcome: Equatable, Codable, Sendable {
             added.isEmpty ? "Applied" : "Applied (+\(added.count))"
         case .skipped: "Skipped"
         case .failed: "Failed"
+        case .uncertain: "Needs verification"
         }
     }
 }
@@ -72,9 +74,15 @@ nonisolated struct ReviewItem: Identifiable, Equatable, Codable, Sendable {
             .map(\.keyword)
     }
 
+    var needsVerification: Bool {
+        if case .uncertain = outcome { return true }
+        return false
+    }
+
     var hasPendingChange: Bool {
         if case .applied = outcome { return false }
         if case .skipped = outcome { return false }
+        if case .uncertain = outcome { return false }
         return !keywordsToAdd.isEmpty
     }
 }
@@ -132,6 +140,7 @@ final class ReviewBatchStore {
 
     func setKeywordDecision(assetID: String, keyword: String, decision: ReviewDecision) {
         guard let i = items.firstIndex(where: { $0.assetID == assetID }),
+              !items[i].needsVerification,
               let j = items[i].proposedKeywords.firstIndex(where: { $0.keyword == keyword }) else { return }
         items[i].proposedKeywords[j].decision = decision
         if case .skipped = items[i].outcome { items[i].outcome = .pending }
@@ -160,6 +169,7 @@ final class ReviewBatchStore {
     func acceptAllHighConfidence() {
         for i in items.indices {
             if case .applied = items[i].outcome { continue }
+            if items[i].needsVerification { continue }
             for j in items[i].proposedKeywords.indices where items[i].proposedKeywords[j].level == .high {
                 items[i].proposedKeywords[j].decision = .accepted
             }
@@ -168,7 +178,8 @@ final class ReviewBatchStore {
     }
 
     func acceptAll(assetID: String) {
-        guard let i = items.firstIndex(where: { $0.assetID == assetID }) else { return }
+        guard let i = items.firstIndex(where: { $0.assetID == assetID }),
+              !items[i].needsVerification else { return }
         for j in items[i].proposedKeywords.indices {
             items[i].proposedKeywords[j].decision = .accepted
         }
@@ -176,7 +187,8 @@ final class ReviewBatchStore {
     }
 
     func rejectAll(assetID: String) {
-        guard let i = items.firstIndex(where: { $0.assetID == assetID }) else { return }
+        guard let i = items.firstIndex(where: { $0.assetID == assetID }),
+              !items[i].needsVerification else { return }
         for j in items[i].proposedKeywords.indices {
             items[i].proposedKeywords[j].decision = .rejected
         }
@@ -184,7 +196,8 @@ final class ReviewBatchStore {
     }
 
     func skip(assetID: String) {
-        guard let i = items.firstIndex(where: { $0.assetID == assetID }) else { return }
+        guard let i = items.firstIndex(where: { $0.assetID == assetID }),
+              !items[i].needsVerification else { return }
         items[i].outcome = .skipped
     }
 
@@ -213,6 +226,25 @@ final class ReviewBatchStore {
             }
         }
         return reset
+    }
+
+    /// Update only cards whose original request matches the reconciled request.
+    func recordRecovery(_ result: KeywordWriteResult) {
+        for i in items.indices {
+            guard case .uncertain = items[i].outcome,
+                  let request = result.requests[items[i].assetID],
+                  KeywordReconciliation.same(request.before, items[i].currentKeywords),
+                  KeywordReconciliation.same(request.after, items[i].resultingKeywords),
+                  let outcome = result.assets[items[i].assetID] else { continue }
+            switch outcome {
+            case .changed:
+                let added = items[i].keywordsToAdd
+                recordOutcome(assetID: items[i].assetID, outcome: .applied(added: added))
+            case .unchanged:
+                items[i].outcome = .failed("Verified unchanged. Review before applying again.")
+            default: break
+            }
+        }
     }
 
     func buildPendingApplyChanges() -> [ReviewKeywordChange] {

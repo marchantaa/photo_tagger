@@ -7,9 +7,31 @@ import Combine
 struct SelectedItem: Equatable {
     let id: String
     var keywords: [String]
+    var filename: String? = nil
 }
 
-enum KeywordState { case none, some, all }
+/// A cached image is associated with its Photos ID, including when unavailable.
+struct SelectionThumbnail: Identifiable {
+    let id: String
+    let filename: String?
+    let image: NSImage?
+}
+
+struct LocalSelectionPreview: Equatable {
+    private(set) var id: String?
+
+    mutating func select(_ id: String, in items: [SelectedItem], state: SelectionReadState) {
+        guard state == .valid, items.contains(where: { $0.id == id }) else { return }
+        self.id = id
+    }
+
+    mutating func reconcile(items: [SelectedItem], state: SelectionReadState) {
+        guard state != .refreshing else { return }
+        if state != .valid || !items.contains(where: { $0.id == id }) { id = nil }
+    }
+}
+
+enum KeywordState: Equatable { case none, some, all }
 
 struct TagCount: Identifiable {
     let name: String
@@ -18,8 +40,9 @@ struct TagCount: Identifiable {
 }
 
 struct UndoStep {
+    let id = UUID()
     let label: String
-    let previous: [(String, [String])]   // item id → keyword list before the change
+    var previous: [(String, [String])]   // item id → keyword list before the change
 }
 
 struct LibrarySnapshot: Sendable {
@@ -30,10 +53,12 @@ struct LibrarySnapshot: Sendable {
 @MainActor
 final class TaggerModel: ObservableObject {
     @Published private(set) var items: [SelectedItem] = []
+    @Published private(set) var selectionReadState: SelectionReadState = .refreshing
     @Published private(set) var selCounts: [String: Int] = [:]
     /// One slot per selected item (in selection order, first 8). A nil slot is an unavailable
     /// thumbnail; keeping it preserves the selection accounting instead of silently dropping it.
     @Published private(set) var thumbSlots: [NSImage?] = []
+    @Published private(set) var selectionThumbnails: [SelectionThumbnail] = []
     @Published private(set) var library: LibrarySnapshot?
     @Published private(set) var recent: [String]
     @Published private(set) var extraKeywords: [String]
@@ -53,15 +78,49 @@ final class TaggerModel: ObservableObject {
     /// Whether Photos was running at the last selection poll.
     @Published private(set) var isPhotosRunning: Bool
 
-    private var busy = false
+    @Published private(set) var busy = false
+    private let keywordTestTransport: (any KeywordMetadataTestTransport)?
+    private let keywordTestJournalURL: URL?
+    @Published private var pendingWrites: [String: PendingKeywordWrite] = [:]
+    @Published private(set) var lastKeywordWriteResult: KeywordWriteResult?
+    private var journalLoaded = false
+    @Published private var journalError: String?
+    @Published private(set) var keywordFeedback: KeywordOperationFeedback?
+    @Published private(set) var lastRecoveryFeedback: KeywordOperationFeedback?
+    @Published private(set) var keywordRecoveryHistory: [KeywordOperationFeedback] = []
+    @Published private(set) var keywordFeedbackStatus: String = ""
+    private var keywordReadDiagnostics: [String] = []
+    var keywordJournalError: String? { journalError }
+    var hasKeywordRecovery: Bool { !pendingWrites.isEmpty || journalError != nil }
+    var canUndoKeywordOperation: Bool { !busy && !undoStack.isEmpty }
+    func dismissKeywordFeedback() { keywordFeedback = nil }
+    private func publishKeywordFeedback(_ operation: KeywordOperation, _ result: KeywordWriteResult) {
+        let feedback = KeywordOperationFeedback(operation: operation, result: result)
+        keywordFeedbackStatus = status
+        keywordFeedback = feedback
+        if operation == .recovery {
+            lastRecoveryFeedback = feedback
+            keywordRecoveryHistory.append(feedback)
+        }
+    }
+
+    var unresolvedKeywordWriteCount: Int { pendingWrites.count }
     private let thumbnailLoader = ThumbnailLoader()
     private let albums: AlbumBuilder
     /// Where settings (recent tags, extra keywords, library path) are kept. A throwaway suite
     /// under `-uiTesting`, so UI tests never read or change the user's real settings.
     private let defaults: UserDefaults
+    private let hostedDefaults: HostedDefaults?
+    private var hostedItems: [SelectedItem]?
+    #if DEBUG
+    var hostedNewKeywordWaiting: (() -> Void)?
+    #endif
+    private let rejectHostedWrites: Bool
+    private(set) var hostedMetadataAttempts = 0
     /// Set when launched with `-uiTesting`: Photos and the library database are replaced by
     /// in-memory fakes, so nothing launches Photos, runs AppleScript or reads the real library.
     let uiTest: UITestLaunch?
+    let executionMode: AppExecutionMode
 
     /// Explicit native QA is an extension of the existing fake-service path. Its own defaults
     /// suite and recorder are required; any setup error leaves the model isolated and inert.
@@ -70,6 +129,7 @@ final class TaggerModel: ObservableObject {
     private var nativeQARecorder: NativeQAWriteRecorder?
     @Published private(set) var nativeQAFixture: NativeQAFixtureKind = .sixMixed
     @Published private(set) var nativeQAError: String?
+    private(set) var nativeQAMetadataWriteAttempts = 0
     var nativeQAReady: Bool { nativeQALaunch?.isEnabled == true && nativeQAError == nil && nativeQARecorder != nil }
     var nativeQARecorderPath: String { nativeQARecorder?.fileURL.path ?? "unavailable" }
     #endif
@@ -86,23 +146,54 @@ final class TaggerModel: ObservableObject {
     init(
         scripting: (any PhotosScripting)? = nil,
         launch: UITestLaunch = .current,
+        executionMode: AppExecutionMode = .current,
         nativeQAArguments: [String]? = nil,
         nativeQARecorderFileURL: URL? = nil,
-        nativeQADefaultsSuite: String? = nil
+        nativeQADefaultsSuite: String? = nil,
+        hostedItems: [SelectedItem]? = nil,
+        rejectHostedWrites: Bool = false,
+        keywordTestTransport: (any KeywordMetadataTestTransport)? = nil,
+        keywordTestJournalURL: URL? = nil
     ) {
-        let testing = launch.isEnabled ? launch : nil
+        let executionMode = AppExecutionMode.current == .hostedXCTest ? .hostedXCTest : executionMode
+        self.executionMode = executionMode
+        self.hostedItems = executionMode == .hostedXCTest ? hostedItems : nil
+        self.rejectHostedWrites = rejectHostedWrites
+        self.keywordTestTransport = executionMode == .hostedXCTest ? keywordTestTransport : nil
+        self.keywordTestJournalURL = executionMode == .hostedXCTest ? keywordTestJournalURL : nil
+        let hosted = executionMode == .hostedXCTest ? HostedDefaults() : nil
+        hostedDefaults = hosted
         #if DEBUG
         let requestedNativeQA = NativeQALaunch(arguments: nativeQAArguments ?? ProcessInfo.processInfo.arguments)
-        let qa = requestedNativeQA.isEnabled ? requestedNativeQA : nil
+        let explicitHostedFixture = executionMode == .hostedXCTest && nativeQAArguments != nil
+        let qa = (executionMode == .nativeQA || explicitHostedFixture) && requestedNativeQA.isEnabled
+            ? requestedNativeQA : nil
         nativeQALaunch = qa
         #endif
+        #if DEBUG
+        let canUseExplicitNativeQAFixture = qa != nil
+        #else
+        let canUseExplicitNativeQAFixture = false
+        #endif
+        let testing: UITestLaunch?
+        if executionMode == .hostedXCTest && !launch.isEnabled && !canUseExplicitNativeQAFixture {
+            testing = UITestLaunch(arguments: ["Photo Tagger", "-uiTesting", "YES"])
+        } else {
+            #if DEBUG
+            testing = executionMode == .blockedTestLaunch ? nil : (launch.isEnabled ? launch : nil)
+            #else
+            testing = nil
+            #endif
+        }
 
         var initializationError: String?
         #if DEBUG
         var recorder: NativeQAWriteRecorder?
         #endif
         var store: UserDefaults = .standard
-        if testing != nil {
+        if let hosted {
+            store = hosted.defaults
+        } else if testing != nil {
             if let suite = UserDefaults(suiteName: UITestLaunch.defaultsSuite) {
                 suite.removePersistentDomain(forName: UITestLaunch.defaultsSuite)
                 store = suite
@@ -113,15 +204,23 @@ final class TaggerModel: ObservableObject {
         }
         #if DEBUG
         if qa != nil {
-            if let suite = UserDefaults(suiteName: nativeQADefaultsSuite ?? NativeQALaunch.defaultsSuite) {
+            if let hosted {
+                store = hosted.defaults
+            } else if let suite = UserDefaults(suiteName: nativeQADefaultsSuite ?? NativeQALaunch.defaultsSuite) {
                 store = suite
             } else {
                 store = UserDefaults()
                 initializationError = "The dedicated QA preferences suite could not be opened."
             }
             do {
-                recorder = try nativeQARecorderFileURL.map(NativeQAWriteRecorder.init(fileURL:))
-                    ?? NativeQAWriteRecorder()
+                if executionMode == .hostedXCTest {
+                    let url = nativeQARecorderFileURL ?? FileManager.default.temporaryDirectory
+                        .appendingPathComponent("PhotoTagger-Hosted-\(UUID().uuidString).jsonl")
+                    recorder = try NativeQAWriteRecorder(fileURL: url)
+                } else {
+                    recorder = try nativeQARecorderFileURL.map(NativeQAWriteRecorder.init(fileURL:))
+                        ?? NativeQAWriteRecorder()
+                }
             } catch {
                 initializationError = "The isolated write recorder could not be initialized: \(error.localizedDescription)"
             }
@@ -141,11 +240,11 @@ final class TaggerModel: ObservableObject {
             selectedLibraryPath = "/synthetic/PhotoTagger-NativeQA.photoslibrary"
             photosRunning = true
         } else if testing == nil {
-            photosRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+            photosRunning = Self.livePhotosRunning()
         }
         #else
         if testing == nil {
-            photosRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+            photosRunning = Self.livePhotosRunning()
         }
         #endif
         libraryPath = selectedLibraryPath
@@ -167,8 +266,22 @@ final class TaggerModel: ObservableObject {
             nativeQAFixture = qa.fixture
             recent = ["People - Synthetic Portrait"]
             setItems(qa.fixture.selectedItems)
+            selectionReadState = .valid
             library = qa.fixture.librarySnapshot
             hasAttemptedLibraryRead = true
+        }
+        #endif
+        _ = loadJournal()
+        #if DEBUG
+        // Synthetic, in-memory only. Never read or write the production recovery journal.
+        if let qa, qa.seedPendingRecovery, nativeQAReady, let first = items.first {
+            let keyword = "People - Synthetic Portrait"
+            var updated = items
+            if !updated[0].keywords.contains(keyword) { updated[0].keywords.append(keyword) }
+            setItems(updated)
+            let before = first.keywords.filter { $0 != keyword }
+            let request = KeywordWriteRequest(id: first.id, before: before, after: updated[0].keywords)
+            pendingWrites[first.id] = PendingKeywordWrite(request: request, label: "Synthetic recovery", undoID: nil)
         }
         #endif
     }
@@ -233,6 +346,11 @@ final class TaggerModel: ObservableObject {
         #if DEBUG
         if nativeQALaunch?.isEnabled == true { return nativeQAReady }
         #endif
+        return Self.livePhotosRunning()
+    }
+
+    private static func livePhotosRunning() -> Bool {
+        guard PhotosBoundaryAudit.permit(.discovery) else { return false }
         return !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
     }
 
@@ -248,13 +366,21 @@ final class TaggerModel: ObservableObject {
     private func refreshThumbnailSlots(for selection: [SelectedItem]) {
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
-            thumbSlots = selection.prefix(8).enumerated().map { index, _ in
+            let images: [NSImage?] = selection.prefix(8).enumerated().map { index, _ in
                 nativeQAFixture.availableThumbnailIndexes.contains(index) ? Self.syntheticThumbnail(index: index) : nil
             }
+            publishThumbnails(for: selection, images: images)
             return
         }
         #endif
-        thumbSlots = selection.prefix(8).map { thumbnail(for: $0.id) }
+        publishThumbnails(for: selection, images: selection.prefix(8).map { thumbnail(for: $0.id) })
+    }
+
+    private func publishThumbnails(for selection: [SelectedItem], images: [NSImage?]) {
+        thumbSlots = images
+        selectionThumbnails = zip(selection.prefix(8), images).map { item, image in
+            SelectionThumbnail(id: item.id, filename: item.filename, image: image)
+        }
     }
 
     #if DEBUG
@@ -289,30 +415,48 @@ final class TaggerModel: ObservableObject {
     #endif
 
     private func fetchSelection() async {
+        selectionReadState = .refreshing
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
             guard nativeQAReady else {
+                selectionReadState = .invalid
                 setItems([])
                 status = "QA initialization error: \(nativeQAError ?? "unknown isolated QA failure")"
                 return
             }
+            selectionReadState = .valid
             return
         }
         #endif
+        if executionMode == .hostedXCTest, let hostedItems {
+            PhotosBoundaryAudit.record(.selection, .synthetic)
+            setItems(hostedItems)
+            selectionReadState = .valid
+            return
+        }
         let running = photosRunning
         if running != isPhotosRunning { isPhotosRunning = running }
         guard running else {
+            selectionReadState = .invalid
             setItems([])
             status = "Open Photos and select some photos."
             return
         }
         // UI tests: Photos is "running" with nothing selected; never run AppleScript.
         if uiTest != nil {
+            PhotosBoundaryAudit.record(.selection, .synthetic)
+            setItems([])
+            selectionReadState = .valid
+            return
+        }
+        guard PhotosBoundaryAudit.permit(.selection) else {
+            selectionReadState = .invalid
             setItems([])
             return
         }
         let (out, err) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionScript, timeout: 10)
         if !err.isEmpty {
+            selectionReadState = .invalid
             // Don't keep showing (and tagging) a selection we can't confirm.
             setItems([])
             status = PhotosAutomation.friendlyError(err)
@@ -322,7 +466,9 @@ final class TaggerModel: ObservableObject {
             || status.hasPrefix("Photos error") || status.hasPrefix("Photos isn't responding") {
             status = ""
         }
-        setItems(PhotosAutomation.parseSelection(out))
+        let snapshot = PhotosAutomation.parseSelectionSnapshot(out)
+        setItems(snapshot.items)
+        selectionReadState = snapshot.state
     }
 
     /// Manual "Refresh" button: re-read the selection right now.
@@ -343,9 +489,14 @@ final class TaggerModel: ObservableObject {
         defer { busy = false }
 
         await fetchSelection()
-        guard !items.isEmpty else { return }
+        guard selectionReadState == .valid else { return }
+        _ = await applyKeywordToCurrentSelection(kw, forceRemove: forceRemove)
+    }
 
-        let allHave = forceRemove || items.allSatisfy { $0.keywords.contains(kw) }
+    private func applyKeywordToCurrentSelection(_ kw: String, forceRemove: Bool = false, forceAdd: Bool = false) async -> Bool {
+        guard !items.isEmpty else { return false }
+
+        let allHave = forceRemove || (!forceAdd && items.allSatisfy { $0.keywords.contains(kw) })
         let umbrella = umbrellaOf(kw)
         var updates: [(String, [String])] = []
         var previous: [(String, [String])] = []
@@ -363,13 +514,13 @@ final class TaggerModel: ObservableObject {
                 previous.append((it.id, it.keywords))
             }
         }
-        guard !updates.isEmpty else { return }
+        guard !updates.isEmpty else { return true }
 
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
             guard nativeQAReady else {
                 status = "QA initialization error: \(nativeQAError ?? "unknown isolated QA failure")"
-                return
+                return false
             }
             do {
                 try nativeQARecorder?.record(
@@ -381,127 +532,408 @@ final class TaggerModel: ObservableObject {
             } catch {
                 nativeQAError = "The attempted keyword operation could not be recorded: \(error.localizedDescription)"
                 status = "QA initialization error: \(nativeQAError!)"
-                return
+                return false
             }
             if nativeQALaunch?.outcome == .rejected {
                 status = "Synthetic keyword operation rejected."
-                return
+                return false
             }
         }
         #endif
-        if await apply(updates) {
-            let verb = allHave ? "Removed" : "Added"
-            pushUndo(UndoStep(label: "\(verb) “\(kw)” on \(updates.count)", previous: previous))
+        let verb = allHave ? "Removed" : "Added"
+        let old = Dictionary(uniqueKeysWithValues: previous)
+        let requests = updates.map { KeywordWriteRequest(id: $0.0, before: old[$0.0] ?? [], after: $0.1) }
+        let label = "\(verb) “\(kw)”"
+        let result = await performKeywordWrites(requests, label: label)
+        let changed = requests.filter { result.assets[$0.id] == .changed }
+        if !changed.isEmpty {
+            pushUndo(UndoStep(label: "\(label) on \(changed.count)", previous: changed.map { ($0.id, $0.before) }),
+                     expected: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0.after) }))
             if !allHave { noteRecent(kw) }
-            status = "\(verb) “\(kw)” on \(updates.count) item(s)"
-                + ((!allHave && umbrella != nil) ? " · removed “\(umbrella!)”" : "")
+            status = "\(verb) “\(kw)” on \(changed.count) item(s)"
         }
+        if !result.allSatisfied && !(executionMode == .hostedXCTest && rejectHostedWrites) {
+            status = "Some keyword changes could not be verified. Check the affected photos before trying again."
+        }
+        publishKeywordFeedback(.tag, result)
         await fetchSelection()
         scheduleLibraryRefresh()
+        return result.allSatisfied
     }
 
     func undo() async {
-        guard let step = undoStack.popLast() else { return }
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return }
         busy = true
         defer { busy = false }
-        if await apply(step.previous) {
-            status = "Undid: \(step.label)"
+        guard let step = undoStack.last else { return }
+        // Verify against the recorded post-write state before restoring anything.
+        let requests = step.previous.map {
+            KeywordWriteRequest(id: $0.0, before: [], after: $0.1)
         }
+        // Undo must use the value actually written as its expected baseline.
+        let expected = undoExpected[step.id] ?? [:]
+        let guarded = requests.compactMap { request -> KeywordWriteRequest? in
+            guard let before = expected[request.id] else { return nil }
+            return KeywordWriteRequest(id: request.id, before: before, after: request.after)
+        }
+        let result = await performKeywordWrites(guarded, label: step.label, undoID: step.id)
+        let resolved = Set(result.assets.compactMap { $0.value.satisfied ? $0.key : nil })
+        removeUndoAssets(resolved, stepID: step.id)
+        status = resolved.count == step.previous.count
+            ? "Undid: \(step.label)"
+            : "Undo was incomplete. Unresolved photos remain in history."
+        publishKeywordFeedback(.undo, result)
         await fetchSelection()
         scheduleLibraryRefresh()
     }
 
-    func addNewKeyword(_ raw: String) async {
-        let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !kw.isEmpty else { return }
+    private func storeKeyword(_ kw: String) {
         if !allKeywords.contains(kw) {
+            if executionMode.isolatesPhotosServices { PhotosBoundaryAudit.record(.persistence, .synthetic) }
             extraKeywords.append(kw)
             defaults.set(extraKeywords, forKey: "extraKeywords")
         }
-        if state(of: kw) != .all { await toggle(kw) }
     }
 
-    /// Applies approved keyword additions from Review Center per photo so partial failures are
-    /// reported accurately. Saves all succeeded items' prior keywords as a single UndoStep and
-    /// re-reads Photos afterwards to reconcile.
+    /// Validate after acquiring the same serialization used by tagging. The
+    /// validated selection is used directly for the write.
+    func addNewKeyword(_ raw: String, expectedIDs: Set<String>) async -> Bool {
+        let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty, !expectedIDs.isEmpty else { return false }
+        while busy {
+            if Task.isCancelled { return false }
+            #if DEBUG
+            if executionMode == .hostedXCTest { hostedNewKeywordWaiting?() }
+            #endif
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return false }
+        busy = true
+        defer { busy = false }
+        await fetchSelection()
+        guard NewKeywordIntent.validIDs(items, state: selectionReadState) == expectedIDs else { return false }
+        if state(of: kw) != .all {
+            guard await applyKeywordToCurrentSelection(kw, forceAdd: true) else { return false }
+        }
+        storeKeyword(kw)
+        return true
+    }
+
+    /// Vocabulary only. This operation never reads or changes photo metadata.
+    func createKeywordWithoutApplying(_ raw: String) -> Bool {
+        let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return false }
+        storeKeyword(kw)
+        return true
+    }
+
+    // Preserve the existing programmatic entry point with an immutable target.
+    func addNewKeyword(_ raw: String) async {
+        guard let ids = NewKeywordIntent.validIDs(items, state: selectionReadState) else {
+            if selectionReadState == .valid && items.isEmpty { _ = createKeywordWithoutApplying(raw) }
+            return
+        }
+        _ = await addNewKeyword(raw, expectedIDs: ids)
+    }
+
+    /// Review and Tag share the same verified write path and Undo history.
     func applyReviewKeywords(_ changes: [ReviewKeywordChange]) async -> [String: ReviewOutcome] {
         guard !changes.isEmpty else { return [:] }
-        if uiTest != nil {
-            status = "UI testing: Photos isn't changed."
-            return Dictionary(uniqueKeysWithValues: changes.map { ($0.assetID, .failed("UI testing: Photos isn't changed.")) })
+        if uiTest != nil && hostedItems == nil {
+            return Dictionary(changes.map { ($0.assetID, .failed("UI testing: Photos isn't changed.")) }, uniquingKeysWith: { first, _ in first })
         }
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
-            status = "Isolated QA: Review Center writes are disabled."
-            return Dictionary(uniqueKeysWithValues: changes.map { ($0.assetID, .failed(status)) })
+            return Dictionary(changes.map { ($0.assetID, .failed("Isolated QA: Review Center writes are disabled.")) }, uniquingKeysWith: { first, _ in first })
         }
         #endif
-
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy {
+            if Task.isCancelled { return [:] }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return [:] }
         busy = true
         defer { busy = false }
-
+        let requests = changes.map { KeywordWriteRequest(id: $0.assetID, before: $0.before, after: $0.after) }
+        let result = await performKeywordWrites(requests, label: "Review keyword changes")
+        publishKeywordFeedback(.review, result)
+        let changed = requests.filter { result.assets[$0.id] == .changed }
+        if !changed.isEmpty {
+            pushUndo(UndoStep(label: "Review: \(changed.count) photo(s)", previous: changed.map { ($0.id, $0.before) }),
+                     expected: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0.after) }))
+        }
         var outcomes: [String: ReviewOutcome] = [:]
-        var previous: [(String, [String])] = []
-        var totalAdded = 0
-
         for change in changes {
-            if await apply([(change.assetID, change.after)]) {
+            if result.assets[change.assetID] == .changed {
                 outcomes[change.assetID] = .applied(added: change.added)
-                previous.append((change.assetID, change.before))
-                totalAdded += change.added.count
+            } else if result.assets[change.assetID] == .alreadyDesired {
+                outcomes[change.assetID] = .skipped
+            } else if result.assets[change.assetID] == .uncertain {
+                outcomes[change.assetID] = .uncertain("Verify pending changes before applying again.")
             } else {
-                let err = status.isEmpty ? "Photos refused the update." : status
-                outcomes[change.assetID] = .failed(err)
+                outcomes[change.assetID] = .failed("Keyword change was not verified. Check the photo before retrying.")
             }
         }
-
-        if !previous.isEmpty {
-            pushUndo(UndoStep(label: "Review: +\(totalAdded) tag(s) on \(previous.count)", previous: previous))
-            status = "Review applied +\(totalAdded) keyword(s) on \(previous.count) photo(s)."
-        }
-
         await fetchSelection()
         scheduleLibraryRefresh()
         return outcomes
     }
 
-    private func apply(_ updates: [(String, [String])]) async -> Bool {
-        if uiTest != nil {
-            status = "UI testing: Photos isn't changed."
-            return false
+    private func readKeywordMetadata(_ ids: [String]) async -> [String: [String]] {
+        if let keywordTestTransport { return await keywordTestTransport.read(ids) }
+        if executionMode == .hostedXCTest, let hostedItems {
+            return Dictionary(hostedItems.filter { ids.contains($0.id) }.map { ($0.id, $0.keywords) }, uniquingKeysWith: { first, _ in first })
         }
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
-            guard nativeQAReady else { return false }
-            let updated = updates.map { SelectedItem(id: $0.0, keywords: $0.1) }
-            setItems(updated)
-            return true
+            guard nativeQAReady else { return [:] }
+            return Dictionary(items.filter { ids.contains($0.id) }.map { ($0.id, $0.keywords) }, uniquingKeysWith: { first, _ in first })
         }
         #endif
-        var src = "tell application \"Photos\"\n"
-        for (id, kws) in updates {
-            let list = kws.map(PhotosAutomation.asQuote).joined(separator: ", ")
-            src += "set keywords of media item id \(PhotosAutomation.asQuote(id)) to {\(list)}\n"
-        }
-        src += "end tell\nreturn \"ok\"\n"
-        let (_, err) = await PhotosAutomation.runOSA(src, timeout: 60)
-        if !err.isEmpty {
-            status = err == "TIMEOUT"
-                ? "Photos took too long to save the tags. Check the photos, then try again."
-                : PhotosAutomation.friendlyError(err)
-            return false
-        }
-        return true
+        guard !executionMode.isolatesPhotosServices, uiTest == nil else { return [:] }
+        let read = await PhotosKeywordMetadata.read(ids)
+        keywordReadDiagnostics.append(contentsOf: read.diagnostics)
+        return read.values
     }
 
-    private func pushUndo(_ step: UndoStep) {
+    private func writeKeywordMetadata(_ requests: [KeywordWriteRequest]) async -> String? {
+        if let keywordTestTransport { return await keywordTestTransport.write(requests) }
+        if executionMode == .hostedXCTest, hostedItems != nil {
+            hostedMetadataAttempts += 1
+            PhotosBoundaryAudit.record(.metadata, .synthetic)
+            guard !rejectHostedWrites else {
+                status = "Synthetic metadata rejected."
+                return nil
+            }
+            let replacements = Dictionary(requests.map { ($0.id, $0.after) }, uniquingKeysWith: { first, _ in first })
+            hostedItems = hostedItems?.map { item in
+                var updated = item
+                updated.keywords = replacements[item.id] ?? item.keywords
+                return updated
+            }
+            setItems(hostedItems ?? [])
+            return nil
+        }
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            guard nativeQAReady else { return "Isolated QA is unavailable." }
+            nativeQAMetadataWriteAttempts += 1
+            let replacements = Dictionary(requests.map { ($0.id, $0.after) }, uniquingKeysWith: { first, _ in first })
+            setItems(items.map { item in
+                var updated = item
+                updated.keywords = replacements[item.id] ?? item.keywords
+                return updated
+            })
+            return nil
+        }
+        #endif
+        guard !executionMode.isolatesPhotosServices, uiTest == nil, PhotosBoundaryAudit.permit(.metadata) else {
+            return "Metadata writes are unavailable in this execution mode."
+        }
+        return await PhotosKeywordMetadata.write(requests)
+    }
+
+    private var undoExpected: [UUID: [String: [String]]] = [:]
+
+    private func journalURL() throws -> URL {
+        if let keywordTestJournalURL { return keywordTestJournalURL }
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                  appropriateFor: nil, create: true)
+        let folder = support.appendingPathComponent("Photo Tagger", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("keyword-reconciliation.json")
+    }
+
+    private func loadJournal() -> Bool {
+        if journalLoaded { return journalError == nil }
+        journalLoaded = true
+        guard keywordTestJournalURL != nil || (!executionMode.isolatesPhotosServices && !isIsolated) else { return true }
+        do {
+            let url = try journalURL()
+            if FileManager.default.fileExists(atPath: url.path) {
+                let entries = try JSONDecoder().decode([String: PendingKeywordWrite].self, from: Data(contentsOf: url))
+                guard entries.allSatisfy({ $0.key == $0.value.request.id }) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                pendingWrites = entries
+            }
+            return true
+        } catch {
+            journalError = "The keyword recovery journal could not be read. Writes are blocked."
+            return false
+        }
+    }
+
+    private func saveJournal(_ entries: [String: PendingKeywordWrite]) -> Bool {
+        guard keywordTestJournalURL != nil || (!executionMode.isolatesPhotosServices && !isIsolated) else { return true }
+        do {
+            let data = try JSONEncoder().encode(entries)
+            try data.write(to: journalURL(), options: .atomic)
+            return true
+        } catch {
+            journalError = "The keyword recovery journal could not be saved. Writes are blocked."
+            return false
+        }
+    }
+
+    /// Must run under the operation lock. Journal intent before sending any write.
+    private func performKeywordWrites(_ requests: [KeywordWriteRequest], label: String,
+                                      undoID: UUID? = nil) async -> KeywordWriteResult {
+        keywordReadDiagnostics = []
+        var result = await executeKeywordWrites(requests, label: label, undoID: undoID)
+        result.requests = Dictionary(requests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        result.diagnostics = keywordReadDiagnostics
+        lastKeywordWriteResult = result
+        return result
+    }
+
+    private func executeKeywordWrites(_ requests: [KeywordWriteRequest], label: String,
+                                       undoID: UUID?) async -> KeywordWriteResult {
+        var result = KeywordWriteResult()
+        let ids = requests.map(\.id)
+        let separators = CharacterSet(charactersIn: "\u{1E}\u{1F}")
+        let safe = requests.allSatisfy { request in
+            ([request.id] + request.before + request.after).allSatisfy {
+                $0.rangeOfCharacter(from: separators) == nil
+            }
+        }
+        guard safe, Set(ids).count == ids.count, ids.allSatisfy({ !$0.isEmpty }),
+              loadJournal() else {
+            for id in ids { result.assets[id] = .blocked }
+            result.error = journalError ?? "Invalid or duplicate photo IDs."
+            return result
+        }
+        let observed = await readKeywordMetadata(ids)
+        var eligible: [KeywordWriteRequest] = []
+        for request in requests {
+            if pendingWrites[request.id] != nil {
+                result.assets[request.id] = .blocked
+            } else if let outcome = KeywordReconciliation.preflight(request, observed: observed[request.id]) {
+                result.assets[request.id] = outcome
+            } else {
+                eligible.append(request)
+            }
+        }
+        guard !eligible.isEmpty else { return result }
+        var journal = pendingWrites
+        for request in eligible {
+            journal[request.id] = PendingKeywordWrite(request: request, label: label, undoID: undoID)
+        }
+        guard saveJournal(journal) else {
+            for request in eligible { result.assets[request.id] = .blocked }
+            result.error = journalError
+            return result
+        }
+        pendingWrites = journal
+        let error = await writeKeywordMetadata(eligible)
+        let after = await readKeywordMetadata(eligible.map(\.id))
+        result.error = error
+        var remaining = pendingWrites
+        for request in eligible {
+            let outcome = KeywordReconciliation.verify(request, observed: after[request.id], interrupted: error != nil)
+            result.assets[request.id] = outcome
+            if outcome != .uncertain { remaining.removeValue(forKey: request.id) }
+        }
+        if saveJournal(remaining) {
+            pendingWrites = remaining
+        } else {
+            for request in eligible { result.assets[request.id] = .uncertain }
+            result.error = journalError
+        }
+        return result
+    }
+
+    /// Explicit read-only reconciliation. Call only after the interrupted Photos operation
+    /// has settled. It never resubmits a write.
+    func reconcilePendingKeywordWrites() async -> KeywordWriteResult {
+        var result = await executeKeywordReconciliation()
+        result.diagnostics = keywordReadDiagnostics
+        lastKeywordWriteResult = result
+        publishKeywordFeedback(.recovery, result)
+        return result
+    }
+
+    private func executeKeywordReconciliation() async -> KeywordWriteResult {
+        while busy {
+            if Task.isCancelled { return KeywordWriteResult(error: "Cancelled.") }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return KeywordWriteResult(error: "Cancelled.") }
+        busy = true
+        defer { busy = false }
+        keywordReadDiagnostics = []
+        guard loadJournal() else { return KeywordWriteResult(error: journalError) }
+        let entries = pendingWrites
+        let observed = await readKeywordMetadata(Array(entries.keys))
+        var result = KeywordWriteResult()
+        result.requests = entries.mapValues(\.request)
+        var remaining = entries
+        var restored: [UUID: Set<String>] = [:]
+        var forward: [String: [KeywordWriteRequest]] = [:]
+        for (id, entry) in entries {
+            let outcome = KeywordReconciliation.verify(entry.request, observed: observed[id], interrupted: false)
+            result.assets[id] = outcome
+            guard outcome != .uncertain else { continue }
+            remaining.removeValue(forKey: id)
+            if outcome == .changed {
+                if let undoID = entry.undoID { restored[undoID, default: []].insert(id) }
+                else { forward[entry.label, default: []].append(entry.request) }
+            }
+        }
+        guard saveJournal(remaining) else {
+            return KeywordWriteResult(assets: entries.mapValues { _ in .uncertain }, error: journalError)
+        }
+        pendingWrites = remaining
+        for (id, assets) in restored { removeUndoAssets(assets, stepID: id) }
+        for (label, requests) in forward {
+            pushUndo(UndoStep(label: "\(label) on \(requests.count)", previous: requests.map { ($0.id, $0.before) }),
+                     expected: Dictionary(uniqueKeysWithValues: requests.map { ($0.id, $0.after) }))
+        }
+        return result
+    }
+
+    private func removeUndoAssets(_ ids: Set<String>, stepID: UUID) {
+        guard !ids.isEmpty, let index = undoStack.firstIndex(where: { $0.id == stepID }) else { return }
+        undoStack[index].previous.removeAll { ids.contains($0.0) }
+        for id in ids { undoExpected[stepID]?.removeValue(forKey: id) }
+        if undoStack[index].previous.isEmpty {
+            undoStack.remove(at: index)
+            undoExpected.removeValue(forKey: stepID)
+        }
+    }
+
+    /// Changes only a hosted fixture owned by this model.
+    func setHostedFixtureSelection(_ selection: [SelectedItem]) {
+        guard executionMode == .hostedXCTest, hostedItems != nil else { return }
+        hostedItems = selection
+        setItems(selection)
+        selectionReadState = .valid
+    }
+
+    #if DEBUG
+    func withHostedOperationLock(_ operation: @MainActor () async -> Void) async {
+        guard executionMode == .hostedXCTest, !busy else { return }
+        busy = true
+        defer { busy = false }
+        await operation()
+    }
+    #endif
+
+    private func pushUndo(_ step: UndoStep, expected: [String: [String]]) {
+        undoExpected[step.id] = expected
         undoStack.append(step)
-        if undoStack.count > 20 { undoStack.removeFirst() }
+        if undoStack.count > 20 {
+            let removed = undoStack.removeFirst()
+            undoExpected.removeValue(forKey: removed.id)
+        }
     }
 
     private func noteRecent(_ kw: String) {
+        if executionMode.isolatesPhotosServices { PhotosBoundaryAudit.record(.persistence, .synthetic) }
         recent.removeAll { $0 == kw }
         recent.insert(kw, at: 0)
         if recent.count > recentLimit { recent = Array(recent.prefix(recentLimit)) }
@@ -509,6 +941,7 @@ final class TaggerModel: ObservableObject {
     }
 
     func clearRecent() {
+        if executionMode.isolatesPhotosServices { PhotosBoundaryAudit.record(.persistence, .synthetic) }
         recent = []
         defaults.set(recent, forKey: "recent")
     }
@@ -525,6 +958,7 @@ final class TaggerModel: ObservableObject {
         let path = libraryPath
         let read: (LibrarySnapshot?, String)
         if let uiTest {
+            PhotosBoundaryAudit.record(.database, .synthetic)
             read = uiTest.librarySnapshot()
         } else {
             #if DEBUG
@@ -599,7 +1033,9 @@ final class TaggerModel: ObservableObject {
         let path = libraryPath
         status = "Building work queue for “\(kw)”…"
         let uuids: [String]
-        if uiTest != nil {
+        if executionMode == .hostedXCTest, let hostedItems {
+            uuids = hostedItems.filter { $0.keywords == [kw] }.map(\.id)
+        } else if uiTest != nil {
             uuids = []
         } else {
             uuids = await Task.detached { PhotosLibraryReader.onlyKeywordUUIDs(path, kw) }.value
@@ -862,10 +1298,12 @@ nonisolated struct UITestLaunch: Sendable, Equatable {
         }
     }
 
-    /// Same shape as `PhotosLibraryReader.readLibrary`. `badLibraryPath` really asks the reader
-    /// to open the missing path, so the failure text is the reader's own.
+    /// Same shape as `PhotosLibraryReader.readLibrary`. The failure scenario is represented
+    /// locally so hosted XCTest never delegates to the production reader.
     func librarySnapshot() -> (LibrarySnapshot?, String) {
-        if scenario == .badLibraryPath { return PhotosLibraryReader.readLibrary(libraryPath) }
+        if scenario == .badLibraryPath {
+            return (nil, "HOSTED_XCTEST_ISOLATION:LIBRARY_ACCESS_REJECTED; scenario=badLibraryPath")
+        }
         var counts: [String: Int] = [:]
         var only: [String: Int] = [:]
         for a in assets {

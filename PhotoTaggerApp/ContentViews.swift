@@ -5,6 +5,25 @@ import AppKit
 // Hosts the section navigation. Everything that must survive a mode switch lives here:
 // the Photos poll loop, the Tag panel's typed text and the Filters draft.
 
+@MainActor
+private final class HostedViewStorage {
+    let library: SavedFilterLibrary
+    private let folder: URL?
+    init() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoTagger-HostedView-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            folder = url
+            library = SavedFilterLibrary(store: SavedFilterStore(fileURL: url.appendingPathComponent(SavedFilterStore.fileName)))
+        } catch {
+            folder = nil
+            library = SavedFilterLibrary(store: nil)
+        }
+    }
+    deinit { if let folder { try? FileManager.default.removeItem(at: folder) } }
+}
+
 struct ContentView: View {
     @EnvironmentObject var model: TaggerModel
     @EnvironmentObject private var appearanceStore: AppAppearanceStore
@@ -12,16 +31,23 @@ struct ContentView: View {
     @State private var compact = false
     @State private var tagFilter = ""
     @State private var newKeyword = ""
+    @State private var tagPresentation: TagWorkspacePresentation = .none
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
     @State private var reviewStore = ReviewBatchStore()
     @State private var personalization = AppIsolationMode.isEnabled
         ? PersonalizationStore(fileURL: nil)
         : PersonalizationStore.makeDefault()
-    // An isolated launch uses a synthetic in-memory library and never opens the user's file.
-    @State private var savedFilters = AppIsolationMode.isEnabled
-        ? UITestLaunch.current.makeSavedFilterLibrary()
-        : SavedFilterLibrary.makeDefault()
+    @State private var hostedStorage = AppExecutionMode.current == .hostedXCTest ? HostedViewStorage() : nil
+    @State private var savedFilters: SavedFilterLibrary
+
+    init() {
+        let hosted = AppExecutionMode.current == .hostedXCTest ? HostedViewStorage() : nil
+        _hostedStorage = State(initialValue: hosted)
+        _savedFilters = State(initialValue: hosted?.library ?? (AppIsolationMode.isEnabled
+            ? UITestLaunch.current.makeSavedFilterLibrary()
+            : SavedFilterLibrary.makeDefault()))
+    }
 
     var body: some View {
         FrameWorkTheme(appearance: appearanceStore.preference) {
@@ -32,6 +58,15 @@ struct ContentView: View {
                         compact: compact,
                         reviewReadyCount: reviewStore.readyToApplyCount
                     )
+                    .accessibilityHidden(tagPresentation == .newKeyword)
+                    .overlay {
+                        if tagPresentation == .newKeyword {
+                            Color.black.opacity(0.001)
+                                .contentShape(Rectangle())
+                                .accessibilityHidden(true)
+                                .onTapGesture { tagPresentation = .none }
+                        }
+                    }
                     Spacer(minLength: FrameWorkSpacing.small)
                     LibraryStatusSummary(model: model)
                     AppAppearanceSelector(store: appearanceStore)
@@ -68,18 +103,27 @@ struct ContentView: View {
                     SettingsView(personalization: personalization)
                 default:
                     // Tag is also the fallback for sections that aren't available yet.
-                    TagWorkspaceView(filter: $tagFilter, newKeyword: $newKeyword)
+                    TagWorkspaceView(filter: $tagFilter, newKeyword: $newKeyword, presentation: $tagPresentation)
                 }
             }
             .frame(minWidth: 600, minHeight: 400)
             .onGeometryChange(for: Bool.self) { $0.size.width < 860 } action: { compact = $0 }
+            .onChange(of: section) { old, new in
+                tagPresentation = tagPresentation.afterNavigation(from: old, to: new)
+            }
             .onAppear {
-                if UITestLaunch.current.isEnabled { Self.surfacePanelForUITests() }
+                if AppExecutionMode.current == .uiTest { Self.surfacePanelForUITests() }
             }
             .task { await model.pollLoop() }
             .task {
                 for await note in NotificationCenter.default.notifications(named: .showSection) {
-                    if let target = note.object as? AppSection, target.isAvailable { section = target }
+                    if let target = note.object as? AppSection, target.isAvailable {
+                        if tagPresentation == .newKeyword {
+                            tagPresentation = .none
+                        } else {
+                            section = target
+                        }
+                    }
                 }
             }
         }

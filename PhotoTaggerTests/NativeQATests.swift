@@ -1,11 +1,333 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import Photo_Tagger
 
 #if DEBUG
+private actor RejectedAlbumProbe: PhotosScripting {
+    nonisolated let isLive = true
+    private(set) var calls = 0
+    func run(_ source: String, timeout: Double) async -> (out: String, err: String) {
+        calls += 1
+        return ("", "UNEXPECTED")
+    }
+}
+
 @MainActor
 @Suite("Native QA infrastructure")
 struct NativeQATests {
+    @Test
+    func pendingRecoveryFixtureIsExplicitAndReadOnly() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("NativeQA-Recovery-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = TaggerModel(
+            executionMode: .hostedXCTest,
+            nativeQAArguments: ["Photo Tagger", "-nativeTagQA", "-qaFixture", "sixMixed", "-qaPendingRecovery"],
+            nativeQARecorderFileURL: url
+        )
+        #expect(model.hasKeywordRecovery)
+        #expect(model.unresolvedKeywordWriteCount == 1)
+        let result = await model.reconcilePendingKeywordWrites()
+        #expect(result.assets["SYNTHETIC-ASSET-1"] == .changed)
+        #expect(!model.hasKeywordRecovery)
+        #expect(model.hostedMetadataAttempts == 0)
+        #expect(model.nativeQAMetadataWriteAttempts == 0)
+        let events = (try? Data(contentsOf: url)) ?? Data()
+        #expect(events.isEmpty)
+        #expect(!NativeQALaunch(arguments: ["Photo Tagger", "-qaPendingRecovery"]).seedPendingRecovery)
+    }
+
+    @Test
+    func releaseRejectsLegacyUITestLaunch() {
+        let args = ["Photo Tagger", "-uiTesting", "YES"]
+        #expect(AppExecutionMode.detect(arguments: args, environment: [:], isDebug: true) == .uiTest)
+        #expect(AppExecutionMode.detect(arguments: args, environment: [:], isDebug: false) == .blockedTestLaunch)
+        #expect(AppExecutionMode.blockedTestLaunch.isolatesPhotosServices)
+    }
+
+    @Test
+    func localPreviewIsIDBackedAndNeverChangesOperationScope() async {
+        let a = SelectedItem(id: "A", keywords: ["One"], filename: "A.jpg")
+        let b = SelectedItem(id: "B", keywords: [], filename: "B.jpg")
+        let model = TaggerModel(hostedItems: [a, b])
+        await model.forceRefresh()
+        #expect(model.selectionThumbnails.map(\.id) == ["A", "B"])
+        #expect(model.selectionThumbnails.map(\.filename) == ["A.jpg", "B.jpg"])
+        var preview = LocalSelectionPreview()
+        preview.select("B", in: model.items, state: model.selectionReadState)
+        #expect(preview.id == "B")
+        #expect(model.items == [a, b])
+        #expect(model.hostedMetadataAttempts == 0)
+        preview.reconcile(items: [b, a], state: .valid)
+        #expect(preview.id == "B")
+        preview.reconcile(items: [a], state: .refreshing)
+        #expect(preview.id == "B")
+        preview.reconcile(items: [a], state: .valid)
+        #expect(preview.id == nil)
+        preview.select("A", in: [a], state: .invalid)
+        #expect(preview.id == nil)
+        preview.select("A", in: [a], state: .valid)
+        preview.reconcile(items: [a], state: .incomplete)
+        #expect(preview.id == nil)
+        #expect(model.hostedMetadataAttempts == 0)
+    }
+
+    @Test
+    func selectionSnapshotReadsOptionalFilenameWithoutChangingKeywordIdentity() {
+        let raw = "2\u{1E}A\u{1D}IMG_001.jpg\u{1F}Exact Name\u{1E}B\u{1D}\u{1E}"
+        let snapshot = PhotosAutomation.parseSelectionSnapshot(raw)
+        #expect(snapshot.state == .valid)
+        #expect(snapshot.items == [
+            SelectedItem(id: "A", keywords: ["Exact Name"], filename: "IMG_001.jpg"),
+            SelectedItem(id: "B", keywords: [])
+        ])
+        #expect(PhotosAutomation.parseSelectionSnapshot("1\u{1E}A\u{1F}Legacy\u{1E}").items.first?.keywords == ["Legacy"])
+    }
+
+    @Test
+    func selectionScopeDistinguishesAllReadStates() {
+        #expect(SelectionScopePresentation(state: .valid, count: 3).allowsTagging)
+        #expect(!SelectionScopePresentation(state: .valid, count: 0).allowsTagging)
+        for state in [SelectionReadState.refreshing, .invalid, .incomplete] {
+            let scope = SelectionScopePresentation(state: state, count: 3)
+            #expect(!scope.allowsTagging)
+            #expect(scope.title != "3 selected")
+        }
+    }
+
+    @Test
+    func newKeywordRejectsChangedSelectionAfterWaitingForOperationLock() async {
+        let a = SelectedItem(id: "A", keywords: [])
+        let b = SelectedItem(id: "B", keywords: ["New"])
+        let model = TaggerModel(hostedItems: [a])
+        await model.forceRefresh()
+        let originalKeywords = model.extraKeywords
+        var pending: Task<Bool, Never>?
+        let (waiting, signal) = AsyncStream<Void>.makeStream()
+        model.hostedNewKeywordWaiting = { signal.yield() }
+        await model.withHostedOperationLock {
+            pending = Task { await model.addNewKeyword("New", expectedIDs: ["A"]) }
+            for await _ in waiting {
+                model.setHostedFixtureSelection([b])
+                break
+            }
+        }
+        model.hostedNewKeywordWaiting = nil
+        signal.finish()
+        let result = await pending?.value
+        #expect(result == false)
+        #expect(model.extraKeywords == originalKeywords)
+        #expect(model.hostedMetadataAttempts == 0)
+        #expect(model.items == [b])
+    }
+
+    @Test
+    func newKeywordWriteFailurePreservesVocabularyAndReportsFailure() async {
+        let item = SelectedItem(id: "A", keywords: [])
+        let model = TaggerModel(hostedItems: [item], rejectHostedWrites: true)
+        await model.forceRefresh()
+        let originalKeywords = model.extraKeywords
+        #expect(!(await model.addNewKeyword("New", expectedIDs: ["A"])))
+        #expect(model.extraKeywords == originalKeywords)
+        #expect(model.hostedMetadataAttempts == 1)
+        #expect(model.items == [item])
+        #expect(model.status == "Synthetic metadata rejected.")
+    }
+
+    @Test
+    func newKeywordMatchingSelectionAddsOnceAndCreateOnlyNeverWritesMetadata() async {
+        let model = TaggerModel(hostedItems: [SelectedItem(id: "A", keywords: [])])
+        await model.forceRefresh()
+        #expect(await model.addNewKeyword("  New  ", expectedIDs: ["A"]))
+        #expect(model.hostedMetadataAttempts == 1)
+        #expect(model.state(of: "New") == .all)
+        #expect(await model.addNewKeyword("New", expectedIDs: ["A"]))
+        #expect(model.hostedMetadataAttempts == 1)
+        #expect(model.createKeywordWithoutApplying("Vocabulary only"))
+        #expect(model.hostedMetadataAttempts == 1)
+        #expect(model.extraKeywords.contains("Vocabulary only"))
+    }
+
+    @Test
+    func hostedStartupAndConflictContainment() {
+        let markers = PhotosBoundaryAudit.markerPresence
+        print("HOSTED_MARKERS configuration=\(markers.configuration) bundle=\(markers.bundle)")
+        for operation in PhotosBoundaryAudit.Operation.allCases {
+            print("BOUNDARY_START \(operation.rawValue) construction=\(PhotosBoundaryAudit.count(operation, .construction)) execution=\(PhotosBoundaryAudit.count(operation, .execution))")
+        }
+        #expect(markers.configuration || markers.bundle)
+        #expect(AppExecutionMode.current == .hostedXCTest)
+        let detected = AppExecutionMode.detect(
+            arguments: ProcessInfo.processInfo.arguments,
+            environment: ProcessInfo.processInfo.environment,
+            isDebug: true
+        )
+        #expect(detected == .hostedXCTest)
+        #expect(AppExecutionMode.detect(
+            arguments: ["app", "-uiTesting", "YES", "-nativeTagQA"],
+            environment: ["XCTestBundlePath": ""], isDebug: true
+        ) == .hostedXCTest)
+        #expect(AppExecutionMode.detect(arguments: ["app", "-unrelated"], environment: [:], isDebug: true) == .production)
+        #expect(PhotosBoundaryAudit.count(.scripting, .construction) == 0)
+        for operation in PhotosBoundaryAudit.Operation.allCases {
+            #expect(PhotosBoundaryAudit.count(operation, .execution) == 0)
+        }
+    }
+
+    @Test
+    func liveGuardsRejectWithoutAccess() async {
+        for operation in PhotosBoundaryAudit.Operation.allCases {
+            let before = PhotosBoundaryAudit.count(operation, .rejected)
+            #expect(!PhotosBoundaryAudit.permit(operation))
+            #expect(PhotosBoundaryAudit.count(operation, .rejected) >= before + 1)
+        }
+        let result = await PhotosAutomation.runOSA("synthetic rejection")
+        #expect(result.1 == "ISOLATED")
+    }
+
+    @Test
+    func databaseAuditCountsActualFixtureOpensAndRejectsOtherPaths() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoTaggerTests-\(UUID().uuidString)", isDirectory: true)
+        let library = root.appendingPathComponent("Test.photoslibrary", isDirectory: true)
+        let database = library.appendingPathComponent("database", isDirectory: true)
+        try FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: database.appendingPathComponent("Photos.sqlite"))
+        let before = PhotosBoundaryAudit.count(.database, .synthetic)
+        let db = try #require(PhotosLibraryReader.openDB(library.path))
+        sqlite3_close(db)
+        #expect(PhotosBoundaryAudit.count(.database, .synthetic) >= before + 1)
+        let rejected = PhotosBoundaryAudit.count(.database, .rejected)
+        #expect(PhotosLibraryReader.openDB("/nonexistent/Rejected.photoslibrary") == nil)
+        #expect(PhotosBoundaryAudit.count(.database, .rejected) >= rejected + 1)
+    }
+
+    @Test
+    func albumServiceRejectsLiveOperationsBeforeScripting() async {
+        let probe = RejectedAlbumProbe()
+        let builder = AlbumBuilder(scripting: probe)
+        #expect(await builder.albumExists("Synthetic") == nil)
+        if case .success = await builder.build(name: "Synthetic", uuids: ["TEST"]) {
+            Issue.record("Live album build was permitted")
+        }
+        await builder.reveal("Synthetic")
+        #expect(await probe.calls == 0)
+    }
+
+    @Test
+    func hostedSyntheticOperationsAndIndependentPersistence() async {
+        let before = PhotosBoundaryAudit.count(.metadata, .synthetic)
+        let items = [SelectedItem(id: "TEST-A", keywords: ["BYU"])]
+        let model = TaggerModel(hostedItems: items)
+        let other = TaggerModel(hostedItems: items, rejectHostedWrites: true)
+        await model.forceRefresh()
+        await model.refreshLibrary()
+        #expect(model.items == items)
+        #expect(await model.albumExists("Synthetic") == false)
+        await model.buildQueue(for: "BYU")
+        _ = await model.openFilterWorkQueue(named: "Synthetic", filter: .has("BYU"))
+        await model.createAlbum(named: "Synthetic", filter: .has("BYU"), previewedCount: 1)
+        await model.toggle("New")
+        #expect(model.state(of: "New") == .all)
+        let change = ReviewKeywordChange(assetID: "TEST-A", before: ["BYU", "New"],
+                                         after: ["BYU", "New", "Review"], added: ["Review"])
+        _ = await model.applyReviewKeywords([change])
+        await other.forceRefresh()
+        await other.toggle("Rejected")
+        #expect(other.state(of: "Rejected") == .none)
+        #expect(PhotosBoundaryAudit.count(.metadata, .synthetic) >= before + 3)
+        await model.addNewKeyword("Private fixture keyword")
+        #expect(!other.extraKeywords.contains("Private fixture keyword"))
+        #expect(PhotosBoundaryAudit.count(.album, .synthetic) > 0)
+        for operation in PhotosBoundaryAudit.Operation.allCases {
+            print("BOUNDARY_OPERATIONS \(operation.rawValue) synthetic=\(PhotosBoundaryAudit.count(operation, .synthetic)) rejected=\(PhotosBoundaryAudit.count(operation, .rejected)) execution=\(PhotosBoundaryAudit.count(operation, .execution))")
+        }
+    }
+
+    @Test
+    func hostedPollingCanBeCancelledAfterRepeatedRefreshes() async {
+        let before = PhotosBoundaryAudit.count(.selection, .synthetic)
+        let model = TaggerModel(hostedItems: [SelectedItem(id: "POLL", keywords: [])])
+        let task = Task { await model.pollLoop() }
+        for _ in 0..<3 { await model.forceRefresh() }
+        task.cancel()
+        await task.value
+        #expect(PhotosBoundaryAudit.count(.selection, .synthetic) >= before + 3)
+    }
+
+    @Test
+    func executionModeDetectsHostedXCTestAndCanBeInjectedWithoutGlobalEnvironmentChanges() {
+        let hosted = AppExecutionMode.detect(
+            arguments: ["Photo Tagger"],
+            environment: ["XCTestConfigurationFilePath": "/tmp/host.xctestconfiguration"],
+            isDebug: true
+        )
+        let alternateHosted = AppExecutionMode.detect(
+            arguments: ["Photo Tagger"],
+            environment: ["XCTestBundlePath": ""],
+            isDebug: true
+        )
+        let production = AppExecutionMode.detect(arguments: ["Photo Tagger"], environment: [:], isDebug: true)
+        let uiTest = AppExecutionMode.detect(
+            arguments: ["Photo Tagger", "-uiTesting", "YES"], environment: [:], isDebug: true
+        )
+        let nativeQA = AppExecutionMode.detect(
+            arguments: ["Photo Tagger", "-nativeTagQA"], environment: [:], isDebug: true
+        )
+
+        #expect(hosted == .hostedXCTest)
+        #expect(alternateHosted == .hostedXCTest)
+        #expect(production == .production)
+        #expect(!production.isolatesPhotosServices)
+        #expect(uiTest == .uiTest)
+        #expect(nativeQA == .nativeQA)
+        #expect(hosted.isolatesPhotosServices)
+    }
+
+    @Test
+    func hostedExecutionModeRoutesModelToDeterministicIsolatedServices() async {
+        #expect(AppExecutionMode.current == .hostedXCTest)
+        let model = TaggerModel(
+            launch: UITestLaunch(arguments: ["Photo Tagger"]),
+            executionMode: .hostedXCTest,
+            nativeQAArguments: ["Photo Tagger"]
+        )
+
+        #expect(model.executionMode == .hostedXCTest)
+        #expect(model.uiTest?.isEnabled == true)
+        #expect(model.isPhotosRunning)
+        await model.forceRefresh()
+        await model.refreshLibrary()
+
+        #expect(model.items.isEmpty)
+        #expect(model.library != nil)
+        #expect(await model.albumExists("Hosted Test Album") == false)
+    }
+
+    @Test
+    func hostedFailureFixtureReturnsIsolationDiagnosticWithoutOpeningLibrary() async {
+        let model = TaggerModel(
+            launch: UITestLaunch(arguments: [
+                "Photo Tagger", "-uiTesting", "YES", "-uiScenario", "badLibraryPath"
+            ]),
+            executionMode: .hostedXCTest,
+            nativeQAArguments: ["Photo Tagger"]
+        )
+
+        await model.refreshLibrary()
+
+        #expect(model.library == nil)
+        #expect(model.libraryReadError == "HOSTED_XCTEST_ISOLATION:LIBRARY_ACCESS_REJECTED; scenario=badLibraryPath")
+    }
+
+    @Test
+    func productionExecutionModeKeepsLiveServiceRoutingAvailable() {
+        #expect(AppExecutionMode.production.isolatesPhotosServices == false)
+        #expect(AppExecutionMode.uiTest.isolatesPhotosServices)
+        #expect(AppExecutionMode.nativeQA.isolatesPhotosServices)
+    }
+
     @Test
     func explicitLaunchArgumentAloneActivatesNativeQA() {
         let active = NativeQALaunch(arguments: ["Photo Tagger", "-nativeTagQA", "-qaFixture", "sixPartial"])
@@ -116,10 +438,69 @@ struct NativeQATests {
         await model.toggle("Unapplied Synthetic Keyword")
         #expect(model.state(of: "Unapplied Synthetic Keyword") == .all)
         #expect(try String(contentsOf: recorderURL, encoding: .utf8).contains("SYNTHETIC-ASSET-"))
+        let recordedEvents = try String(contentsOf: recorderURL, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+            .map { try JSONDecoder().decode(NativeQAWriteEvent.self, from: Data($0.utf8)) }
+        #expect(recordedEvents.map(\.phase) == ["attempted", "accepted"])
+        #expect(recordedEvents.filter { $0.phase == "attempted" }.count == 1)
+        #expect(recordedEvents[0].operation == "add")
+        #expect(recordedEvents[0].keyword == "Unapplied Synthetic Keyword")
 
         await model.buildQueue(for: "Unapplied Synthetic Keyword")
         #expect(model.status.contains("album operations are disabled"))
         #expect(await model.albumExists("Synthetic") == nil)
+    }
+
+    @Test
+    func confirmedNewKeywordSubmissionRecordsExactlyOneSyntheticOperation() async throws {
+        let suiteName = "NativeQATests.NewKeyword.\(UUID().uuidString)"
+        let recorderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NativeQATests-NewKeyword-\(UUID().uuidString).jsonl")
+        defer {
+            UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: recorderURL)
+        }
+
+        let model = TaggerModel(
+            launch: UITestLaunch(arguments: ["Photo Tagger"]),
+            nativeQAArguments: ["Photo Tagger", "-nativeTagQA", "-qaFixture", "sixUnapplied"],
+            nativeQARecorderFileURL: recorderURL,
+            nativeQADefaultsSuite: suiteName
+        )
+        await model.addNewKeyword("")
+        await model.addNewKeyword("   ")
+        #expect(try String(contentsOf: recorderURL, encoding: .utf8).isEmpty)
+
+        await model.addNewKeyword("  Confirmed Synthetic Keyword  ")
+        #expect(model.state(of: "Confirmed Synthetic Keyword") == .all)
+        let events = try String(contentsOf: recorderURL, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+            .map { try JSONDecoder().decode(NativeQAWriteEvent.self, from: Data($0.utf8)) }
+        #expect(events.map(\.phase) == ["attempted", "accepted"])
+        #expect(events[0].keyword == "Confirmed Synthetic Keyword")
+        #expect(events[0].assetIDs.count == 6)
+    }
+
+    @Test
+    func validNewKeywordWithoutSelectionKeepsExistingLibraryOnlyBehavior() async throws {
+        let suiteName = "NativeQATests.NewKeywordEmpty.\(UUID().uuidString)"
+        let recorderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NativeQATests-NewKeywordEmpty-\(UUID().uuidString).jsonl")
+        defer {
+            UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: recorderURL)
+        }
+
+        let model = TaggerModel(
+            launch: UITestLaunch(arguments: ["Photo Tagger"]),
+            nativeQAArguments: ["Photo Tagger", "-nativeTagQA", "-qaFixture", "none"],
+            nativeQARecorderFileURL: recorderURL,
+            nativeQADefaultsSuite: suiteName
+        )
+        await model.addNewKeyword("Created Without Selection")
+        #expect(model.allKeywords.contains("Created Without Selection"))
+        #expect(model.items.isEmpty)
+        #expect(try String(contentsOf: recorderURL, encoding: .utf8).isEmpty)
     }
 
     @Test
@@ -156,7 +537,8 @@ struct NativeQATests {
             launch: UITestLaunch(arguments: ["Photo Tagger"]),
             nativeQAArguments: ["Photo Tagger"]
         )
-        #expect(normal.uiTest == nil)
+        #expect(normal.executionMode == .hostedXCTest)
+        #expect(normal.uiTest?.isEnabled == true)
         #expect(!normal.allKeywords.isEmpty)
         #expect(normal.library == nil)
 

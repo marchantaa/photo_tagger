@@ -3,11 +3,37 @@ import SQLite3
 
 // Read-only queries against the Photos library database.
 nonisolated enum PhotosLibraryReader {
+    /// Existing unit tests create SQLite fixtures in uniquely named temporary folders.
+    /// Resolve symlinks before accepting those paths as synthetic.
+    private static func permitLibrary(_ lib: String) -> Bool {
+        if !AppExecutionMode.current.isolatesPhotosServices { return true }
+        #if DEBUG
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let url = URL(fileURLWithPath: lib).resolvingSymlinksInPath().standardizedFileURL
+        let relative = url.path.hasPrefix(root.path + "/")
+            ? String(url.path.dropFirst(root.path.count + 1)) : ""
+        let parts = relative.split(separator: "/").map(String.init)
+        let validRoot = parts.first.map {
+            $0.hasPrefix("PhotoTaggerTests-") && UUID(uuidString: String($0.dropFirst("PhotoTaggerTests-".count))) != nil
+        } ?? false
+        let validShape = parts.count == 1 || (parts.count == 2 && parts[1] == "Test.photoslibrary")
+        let db = url.appendingPathComponent("database/Photos.sqlite")
+        if validRoot && validShape && db.resolvingSymlinksInPath().standardizedFileURL == db.standardizedFileURL {
+            return true
+        }
+        #endif
+        PhotosBoundaryAudit.record(.database, .rejected)
+        return false
+    }
+
     // MARK: SQLite helpers (run off the main thread)
 
     static func openDB(_ lib: String) -> OpaquePointer? {
+        guard permitLibrary(lib) else { return nil }
         let path = lib + "/database/Photos.sqlite"
         guard FileManager.default.fileExists(atPath: path) else { return nil }
+        // Count the actual SQLite open call, including calls that return an error.
+        PhotosBoundaryAudit.record(.database, AppExecutionMode.current.isolatesPhotosServices ? .synthetic : .execution)
         var db: OpaquePointer?
         if sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) != SQLITE_OK {
             if db != nil { sqlite3_close(db) }
@@ -17,7 +43,7 @@ nonisolated enum PhotosLibraryReader {
         return db
     }
 
-    static func rows(_ db: OpaquePointer, _ sql: String, _ binds: [String] = []) -> [[String]] {
+    private static func rows(_ db: OpaquePointer, _ sql: String, _ binds: [String] = []) -> [[String]] {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
@@ -37,7 +63,7 @@ nonisolated enum PhotosLibraryReader {
 
     /// Like `rows`, but returns nil when the statement can't be prepared or stepping fails,
     /// so callers can tell a failed query from one that legitimately returned no rows.
-    static func checkedRows(_ db: OpaquePointer, _ sql: String) -> [[String]]? {
+    private static func checkedRows(_ db: OpaquePointer, _ sql: String) -> [[String]]? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
@@ -56,7 +82,7 @@ nonisolated enum PhotosLibraryReader {
     }
 
     /// Finds the asset↔keyword join table (its name differs between macOS versions).
-    static func joinInfo(_ db: OpaquePointer) -> (table: String, assetCol: String, kwCol: String)? {
+    private static func joinInfo(_ db: OpaquePointer) -> (table: String, assetCol: String, kwCol: String)? {
         let tables = rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Z!_%KEYWORDS' ESCAPE '!'")
         for t in tables.compactMap({ $0.first }) {
             let cols = rows(db, "PRAGMA table_info(\(t))").compactMap { $0.count > 1 ? $0[1] : nil }
@@ -125,6 +151,7 @@ nonisolated enum PhotosLibraryReader {
     private static func evaluate(_ lib: String, _ filter: FilterExpression, keepAtMost: Int) -> FilterMatchResult {
         let issues = filter.validate()
         guard issues.isEmpty else { return .invalidFilter(issues) }
+        guard permitLibrary(lib) else { return .failure(.libraryNotFound) }
         // A missing library folder is a different problem from one we can't open (permissions, lock).
         guard FileManager.default.fileExists(atPath: lib) else { return .failure(.libraryNotFound) }
         guard let db = openDB(lib) else { return .failure(.databaseUnreadable) }

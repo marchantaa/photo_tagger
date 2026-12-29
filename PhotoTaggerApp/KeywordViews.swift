@@ -2,14 +2,116 @@ import SwiftUI
 import AppKit
 
 // MARK: - Keyword panel building blocks ---------------------------------------
-// Small reusable views for Tag mode. Moved out of ContentViews.swift unchanged.
 
 enum ButtonSize: Int, CaseIterable {
     case small = 0, medium = 1, large = 2
-    var font: CGFloat { [12, 14, 17][rawValue] }
-    var minWidth: CGFloat { [160, 190, 240][rawValue] }
-    var height: CGFloat { [34, 42, 52][rawValue] }
+
+    var font: CGFloat { [12, 13, 13.5][rawValue] }
+    var minWidth: CGFloat { [152, 186, 226][rawValue] }
+    var height: CGFloat { [34, 44, 58][rawValue] }
+    var lineLimit: Int { [1, 2, 3][rawValue] }
+    var horizontalPadding: CGFloat { [8, 10, 12][rawValue] }
+    var verticalPadding: CGFloat { [5, 7, 10][rawValue] }
     var label: String { ["S", "M", "L"][rawValue] }
+}
+
+enum TagDensityFocusPolicy {
+    static func next(current: Int, offset: Int) -> Int? {
+        let next = current + offset
+        return ButtonSize.allCases.contains(where: { $0.rawValue == next }) ? next : nil
+    }
+}
+
+enum TagToolbarMode: Equatable {
+    case wide
+    case medium
+    case compact
+    case minimum
+
+    static func resolve(width: CGFloat) -> TagToolbarMode {
+        if width <= 700 { return .minimum }
+        if width <= 960 { return .compact }
+        if width < 1140 { return .medium }
+        return .wide
+    }
+
+    var searchWidth: CGFloat {
+        switch self {
+        case .wide: 140
+        case .medium: 100
+        case .compact: 78
+        case .minimum: 140
+        }
+    }
+
+    var newKeywordWidth: CGFloat {
+        switch self {
+        case .wide: 125
+        case .medium: 88
+        case .compact: 70
+        case .minimum: 112
+        }
+    }
+
+    var usesTwoRows: Bool { self == .minimum }
+    var usesTextActionLabels: Bool { self == .wide }
+    var usesNewKeywordPopover: Bool { self == .compact }
+}
+
+/// Presentation-only mapping shared by every Recent and Category copy of a keyword.
+struct KeywordTilePresentation: Equatable {
+    let state: KeywordState
+    let appliedCount: Int
+    let selectedCount: Int
+    let isEnabled: Bool
+
+    init(state: KeywordState, appliedCount: Int, selectedCount: Int, isEnabled: Bool) {
+        self.state = state
+        self.appliedCount = max(0, appliedCount)
+        self.selectedCount = max(0, selectedCount)
+        self.isEnabled = isEnabled
+    }
+
+    var symbolName: String {
+        guard isEnabled else { return "square" }
+        switch state {
+        case .all: return "checkmark"
+        case .some: return "minus"
+        case .none: return "square"
+        }
+    }
+
+    var spokenState: String {
+        guard isEnabled else { return "Disabled, no photos selected" }
+        switch state {
+        case .all: return "Applied to all selected photos"
+        case .some: return "Partially applied"
+        case .none: return "Not applied"
+        }
+    }
+
+    var fraction: String? {
+        guard isEnabled, state == .some, selectedCount > 0 else { return nil }
+        return "\(appliedCount)/\(selectedCount)"
+    }
+
+    var actionDescription: String {
+        guard isEnabled else { return "Select photos before applying a keyword" }
+        return state == .all
+            ? "Remove this keyword from all selected photos"
+            : "Add this keyword to selected photos that are missing it"
+    }
+
+    var accessibilityValue: String {
+        var parts = [spokenState]
+        if let fraction { parts.append("\(fraction) selected photos") }
+        return parts.joined(separator: ", ")
+    }
+
+    static func libraryCountDescription(_ count: Int) -> AttributedString {
+        let resource = LocalizedStringResource("^[\(max(0, count)) photo](inflect: true) in library")
+        return AttributedString(localized: resource)
+    }
 }
 
 /// One tag currently on the selection. "3/5" appears when only some selected photos have it.
@@ -80,43 +182,198 @@ struct FlowLayout: Layout {
     }
 }
 
+enum KeywordContrastPalette {
+    static let approvedLightBlue = Color(red: 36.0 / 255, green: 93.0 / 255, blue: 216.0 / 255)
+    static let lightTextBlue = Color(red: 23.0 / 255, green: 63.0 / 255, blue: 138.0 / 255)
+    static let lightTint = Color(red: 233.0 / 255, green: 238.0 / 255, blue: 248.0 / 255)
+}
+
 struct KeywordButton: View {
+    let keyword: String
     let label: String
-    let count: Int?
-    let state: KeywordState
-    let enabled: Bool
+    let categorySubtitle: String?
+    let libraryCount: Int?
+    let presentation: KeywordTilePresentation
     let size: ButtonSize
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
+    @FocusState private var isKeyboardFocused: Bool
+
+    private var isPartial: Bool { presentation.isEnabled && presentation.state == .some }
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 1) {
-                Text(label)
-                    .font(.system(size: size.font, weight: .medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                if let count {
-                    Text(count.formatted())
-                        .font(.system(size: size.font - 3))
-                        .opacity(0.65)
+            HStack(spacing: 8) {
+                stateMark
+                    .frame(width: 16, height: 16)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.system(size: size.font, weight: size == .large ? .semibold : .medium))
+                        .foregroundStyle(presentation.state == .all && presentation.isEnabled ? Color.white : Color.primary)
+                        .lineLimit(size.lineLimit)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if size == .large, let categorySubtitle {
+                        Text(categorySubtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(presentation.state == .all && presentation.isEnabled ? Color.white : Color.secondary)
+                            .lineLimit(1)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                countPresentation
             }
-            .frame(maxWidth: .infinity, minHeight: size.height)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(state == .all ? Color.accentColor : Color.gray.opacity(0.18))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(state == .some ? Color.accentColor : Color.clear, lineWidth: 2)
-            )
-            .foregroundStyle(state == .all ? Color.white : Color.primary)
-            .contentShape(Rectangle())
+            .padding(.horizontal, size.horizontalPadding)
+            .padding(.vertical, size.verticalPadding)
+            .frame(maxWidth: .infinity, minHeight: size.height, alignment: .leading)
+            .background(backgroundShape)
+            .overlay(borderShape)
+            .overlay(hoverShape)
+            .overlay(focusShape)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.6)
+        .buttonStyle(KeywordTileButtonStyle(
+            preservesContrast: presentation.state == .all && presentation.isEnabled
+        ))
+        .disabled(!presentation.isEnabled)
+        .focused($isKeyboardFocused)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(keyword)
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(presentation.actionDescription)
+        .help(keyword)
+    }
+
+    @ViewBuilder
+    private var stateMark: some View {
+        if presentation.isEnabled {
+            switch presentation.state {
+            case .all:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 16, height: 16)
+                    .background(Color.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.75), lineWidth: 1))
+            case .some:
+                Image(systemName: "minus")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(colorScheme == .light ? KeywordContrastPalette.lightTextBlue : Color.accentColor)
+                    .frame(width: 16, height: 16)
+                    .background(
+                        colorScheme == .light ? KeywordContrastPalette.lightTint : Color.accentColor.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 4)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(
+                        colorScheme == .light ? KeywordContrastPalette.lightTextBlue : Color.accentColor,
+                        lineWidth: 1
+                    ))
+            case .none:
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(Color.secondary.opacity(0.8), lineWidth: 1.25)
+                    .frame(width: 16, height: 16)
+            }
+        } else {
+            RoundedRectangle(cornerRadius: 4)
+                .stroke(Color.secondary.opacity(0.48), lineWidth: 1.25)
+                .frame(width: 16, height: 16)
+        }
+    }
+
+    @ViewBuilder
+    private var countPresentation: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let fraction = presentation.fraction {
+                Text(fraction)
+                    .font(.system(size: size == .small ? 10 : 11, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(colorScheme == .light ? KeywordContrastPalette.lightTextBlue : Color.accentColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(
+                        colorScheme == .light ? KeywordContrastPalette.lightTint : Color.accentColor.opacity(0.1),
+                        in: RoundedRectangle(cornerRadius: 4)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(
+                        colorScheme == .light ? KeywordContrastPalette.lightTextBlue.opacity(0.55) : Color.accentColor.opacity(0.55),
+                        lineWidth: 1
+                    ))
+                    .accessibilityHidden(true)
+            }
+            if let libraryCount {
+                Text(libraryCount.formatted())
+                    .font(.system(size: size == .small ? 9 : 11, weight: .regular, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(presentation.state == .all && presentation.isEnabled ? Color.white : Color.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var backgroundShape: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(backgroundColor)
+    }
+
+    private var borderShape: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(borderColor, style: borderStyle)
+    }
+
+    private var hoverShape: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .stroke(hoverColor, lineWidth: 1.5)
+    }
+
+    private var hoverColor: Color {
+        guard isHovered, presentation.isEnabled else { return .clear }
+        return presentation.state == .all ? Color.white.opacity(0.55) : Color.accentColor.opacity(0.65)
+    }
+
+    private var focusShape: some View {
+        let focusColor = presentation.state == .all && presentation.isEnabled ? Color.white : Color.accentColor
+        return RoundedRectangle(cornerRadius: 10)
+            .stroke(isKeyboardFocused ? focusColor : Color.clear, lineWidth: 2)
+            .padding(-2)
+    }
+
+    private var backgroundColor: Color {
+        guard presentation.isEnabled else { return Color.gray.opacity(0.09) }
+        switch presentation.state {
+        case .all: return colorScheme == .light ? KeywordContrastPalette.approvedLightBlue : Color.accentColor
+        case .some: return Color.accentColor.opacity(0.12)
+        case .none: return isHovered ? Color.secondary.opacity(0.18) : Color.gray.opacity(0.12)
+        }
+    }
+
+    private var borderColor: Color {
+        guard presentation.isEnabled else { return Color.secondary.opacity(0.12) }
+        if isPartial { return Color.accentColor.opacity(0.46) }
+        if presentation.state == .all { return Color.accentColor }
+        return Color.secondary.opacity(isHovered ? 0.52 : 0.3)
+    }
+
+    private var borderStyle: StrokeStyle {
+        isPartial ? StrokeStyle(lineWidth: 1.25, dash: [5, 3]) : StrokeStyle(lineWidth: 1)
+    }
+
+    private var accessibilityValue: Text {
+        guard let libraryCount else { return Text(presentation.accessibilityValue) }
+        return Text("\(presentation.accessibilityValue); \(KeywordTilePresentation.libraryCountDescription(libraryCount))")
+    }
+}
+
+private struct KeywordTileButtonStyle: ButtonStyle {
+    let preservesContrast: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed && !preservesContrast ? 0.84 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }

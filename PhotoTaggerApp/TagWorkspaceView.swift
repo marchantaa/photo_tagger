@@ -15,7 +15,10 @@ struct TagWorkspaceView: View {
 
     @State private var availableWidth: CGFloat = 0
     @State private var selectedCategory: String?
-    @State private var openDrawer: TagWorkspacePane?
+    @State private var keywordIntent = NewKeywordIntent()
+    @State private var keywordSubmitting = false
+    @State private var localPreview = LocalSelectionPreview()
+    @Binding var presentation: TagWorkspacePresentation
     @State private var dragStartWidth: CGFloat?
     @State private var previousDrawer: TagWorkspacePane = .categoryRail
     @FocusState private var focusedElement: TagWorkspaceFocus?
@@ -54,17 +57,19 @@ struct TagWorkspaceView: View {
                     }
 
                     VStack(spacing: 0) {
-                        if !layout.railInline || !layout.inspectorInline {
-                            drawerAccessBar
-                                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                                .padding(.horizontal, 8)
-                                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
-                        }
                         KeywordPanelView(
                             filter: $filter,
                             newKeyword: $newKeyword,
                             category: $selectedCategory,
-                            focusedElement: $focusedElement
+                            focusedElement: $focusedElement,
+                            accessibilityFocusedElement: $accessibilityFocusedElement,
+                            presentation: $presentation,
+                            keywordIntent: $keywordIntent,
+                            keywordSubmitting: $keywordSubmitting,
+                            toolbarWidth: layout.centerWidth,
+                            collapsedPanes: [TagWorkspacePane.categoryRail, .inspector].filter {
+                                $0 == .categoryRail ? !layout.railInline : !layout.inspectorInline
+                            }
                         )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -83,11 +88,25 @@ struct TagWorkspaceView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .disabled(openDrawer != nil)
-                .allowsHitTesting(openDrawer == nil)
-                .accessibilityHidden(openDrawer != nil)
+                .disabled(presentation != .none)
+                .allowsHitTesting(presentation == .none)
+                .accessibilityHidden(presentation != .none)
 
-                if let openDrawer {
+                if presentation == .newKeyword {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .accessibilityHidden(true)
+                        .onTapGesture { presentation = TagWorkspacePresentation.outsideDismissal(from: presentation) }
+                        .zIndex(1)
+
+                    newKeywordModal
+                        .padding(.leading, (layout.railInline ? preferences.railWidth + 1 : 0) + max(0, layout.centerWidth - 262))
+                        .padding(.top, 48)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .zIndex(2)
+                }
+
+                if let openDrawer = presentation.drawerPane {
                     Color.black.opacity(0.001)
                         .contentShape(Rectangle())
                         .accessibilityHidden(true)
@@ -114,12 +133,42 @@ struct TagWorkspaceView: View {
                 if newWidth > 700 { closeDrawer() }
             }
             .coordinateSpace(name: "tagWorkspace")
-            .onChange(of: openDrawer) {
-                if let newValue = openDrawer {
-                    previousDrawer = newValue
+            .onChange(of: newKeyword) { old, new in
+                if new.isEmpty {
+                    keywordIntent.clear()
+                } else if old.isEmpty && keywordIntent.ids == nil {
+                    keywordIntent.capture(model.items, state: model.selectionReadState)
+                }
+            }
+            .onChange(of: model.items) { _, items in
+                keywordIntent.observe(items, state: model.selectionReadState)
+                localPreview.reconcile(items: items, state: model.selectionReadState)
+            }
+            .onChange(of: model.selectionReadState) { _, state in
+                keywordIntent.observe(model.items, state: state)
+                localPreview.reconcile(items: model.items, state: state)
+            }
+            .onChange(of: presentation) { oldValue, newValue in
+                if let pane = newValue.drawerPane {
+                    previousDrawer = pane
                     focusedElement = DrawerFocusPolicy.focusWhenOpened
                     accessibilityFocusedElement = .drawerClose
-                } else {
+                } else if newValue == .newKeyword {
+                    if newKeyword.isEmpty {
+                        keywordIntent.capture(model.items, state: model.selectionReadState)
+                    }
+                    focusedElement = .newKeywordField
+                    accessibilityFocusedElement = .newKeywordField
+                } else if oldValue == .newKeyword {
+                    Task { @MainActor in
+                        // Let the underlying controls become enabled before restoring focus.
+                        await Task.yield()
+                        guard presentation == .none else { return }
+                        let returnFocus = NewKeywordInputPolicy.focusAfterDismissal(toolbarMode)
+                        focusedElement = returnFocus
+                        accessibilityFocusedElement = returnFocus
+                    }
+                } else if oldValue.drawerPane != nil {
                     let returnFocus = DrawerFocusPolicy.focusWhenClosed(
                         previousDrawer: previousDrawer,
                         railInline: layout.railInline,
@@ -129,7 +178,16 @@ struct TagWorkspaceView: View {
                     accessibilityFocusedElement = returnFocus
                 }
             }
-            .onExitCommand { closeDrawer() }
+            .onChange(of: toolbarMode) { _, newMode in
+                guard NewKeywordInputPolicy.shouldDismissForTierChange(
+                    isPresented: presentation == .newKeyword,
+                    destinationMode: newMode
+                ) else { return }
+                presentation = .none
+            }
+            .onExitCommand {
+                if presentation != .none { presentation = .none }
+            }
         }
         #if DEBUG
         // Read-only measurement hand-off for the isolated QA utility window; never feeds layout.
@@ -142,14 +200,90 @@ struct TagWorkspaceView: View {
         }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .tagWorkspaceToggleRail)) { _ in
+            guard presentation != .newKeyword else { return }
             railVisible.toggle()
             closeDrawer()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tagWorkspaceToggleInspector)) { _ in
+            guard presentation != .newKeyword else { return }
             inspectorVisible.toggle()
             closeDrawer()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .tagWorkspaceReset)) { _ in resetLayout() }
+        .onReceive(NotificationCenter.default.publisher(for: .tagWorkspaceReset)) { _ in
+            guard presentation != .newKeyword else { return }
+            resetLayout()
+        }
+    }
+
+    private var toolbarMode: TagToolbarMode {
+        TagToolbarMode.resolve(width: layout.centerWidth)
+    }
+
+    private var newKeywordModal: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("New Keyword")
+                .font(.headline)
+            TextField("Keyword name", text: $newKeyword)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("New keyword")
+                .focused($focusedElement, equals: .newKeywordField)
+                .onSubmit(submitNewKeyword)
+            keywordSelectionActions
+            HStack {
+                Spacer()
+                Button("Add", action: submitNewKeyword)
+                    .disabled(keywordSubmitting || !NewKeywordInputPolicy.canSubmit(newKeyword)
+                              || !keywordIntent.matches(model.items, state: model.selectionReadState))
+            }
+        }
+        .padding(14)
+        .frame(width: 250)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.25)))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("tagNewKeywordModal")
+    }
+
+    @ViewBuilder private var keywordSelectionActions: some View {
+        if !keywordIntent.matches(model.items, state: model.selectionReadState) {
+            Text(keywordIntent.submissionRejected
+                 ? "Keyword could not be applied. Confirm the current selection to try again."
+                 : "Selection changed or is unavailable.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Use current selection") {
+                keywordIntent.capture(model.items, state: model.selectionReadState)
+            }
+            .disabled(NewKeywordIntent.validIDs(model.items, state: model.selectionReadState) == nil)
+        }
+        Button("Create without applying") {
+            guard !keywordSubmitting, model.createKeywordWithoutApplying(newKeyword) else { return }
+            newKeyword = ""
+            presentation = .none
+            keywordIntent.clear()
+        }
+        .disabled(keywordSubmitting || !NewKeywordInputPolicy.canSubmit(newKeyword))
+    }
+
+    private func submitNewKeyword() {
+        guard presentation == .newKeyword, !keywordSubmitting,
+              NewKeywordInputPolicy.canSubmit(newKeyword),
+              keywordIntent.matches(model.items, state: model.selectionReadState),
+              let ids = keywordIntent.ids else { return }
+        let keyword = newKeyword
+        keywordSubmitting = true
+        Task { @MainActor in
+            let applied = await model.addNewKeyword(keyword, expectedIDs: ids)
+            keywordSubmitting = false
+            guard newKeyword == keyword else { return }
+            if !applied { keywordIntent.rejectSubmission() }
+            if applied {
+                newKeyword = ""
+                if presentation == .newKeyword { presentation = .none }
+                keywordIntent.clear()
+            }
+        }
     }
 
     private var categoryRail: some View {
@@ -189,11 +323,16 @@ struct TagWorkspaceView: View {
     private var selectionInspector: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("SELECTION").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(model.items.isEmpty ? "No photos selected" : "\(model.items.count) selected")
+            Text(SelectionScopePresentation(state: model.selectionReadState, count: model.items.count).title)
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if model.items.isEmpty {
+            inspectorPreview
+            Divider()
+            if model.selectionReadState != .valid {
+                Text("Selection is not confirmed.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if model.items.isEmpty {
                 Text("Select photos in Photos to view and edit their keywords.")
                     .font(.callout).foregroundStyle(.secondary)
             } else if model.currentTags.isEmpty {
@@ -220,6 +359,7 @@ struct TagWorkspaceView: View {
                     }
                 }
             }
+            KeywordUndoControl(model: model)
             Spacer(minLength: 0)
         }
         .padding(12)
@@ -230,37 +370,80 @@ struct TagWorkspaceView: View {
         .accessibilityIdentifier("tagSelectionInspector")
     }
 
-    private var drawerAccessBar: some View {
-        HStack(spacing: 6) {
-            if !layout.railInline {
-                drawerButton(.categoryRail, title: "Categories", symbol: "sidebar.left")
-                    .focused($focusedElement, equals: .categoryAccess)
-                    .accessibilityFocused($accessibilityFocusedElement, equals: .categoryAccess)
+    private var inspectorPreview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.selectionReadState == .valid && !model.items.isEmpty {
+                let thumbnails = model.selectionThumbnails.filter { thumbnail in
+                    model.items.contains { $0.id == thumbnail.id }
+                }
+                if model.items.count == 1, let item = thumbnails.first {
+                    cachedImage(item.image)
+                        .frame(height: preferences.previewHeight)
+                    Text(item.filename ?? "Photo 1").font(.caption).lineLimit(2)
+                    Text(item.image == nil ? "Thumbnail unavailable" : "Cached thumbnail · Not full-res").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: $previewHeight, in: 110...240, step: 1) {
+                        Text("Preview height")
+                    }
+                    .accessibilityLabel("Single-photo preview height")
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
+                        ForEach(Array(thumbnails.enumerated()), id: \.element.id) { index, item in
+                            Button {
+                                localPreview.select(item.id, in: model.items, state: model.selectionReadState)
+                            } label: {
+                                cachedImage(item.image)
+                                    .frame(height: 44)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .strokeBorder(localPreview.id == item.id ? Color.accentColor : .clear, lineWidth: 2)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.filename ?? "Photo \(index + 1)")
+                            .accessibilityValue(localPreview.id == item.id ? "Preview selected" : "Preview available")
+                        }
+                    }
+                    if let overflow = SelectionThumbnailAccounting.overflowBadgeText(for: model.items.count - thumbnails.count) {
+                        Text(overflow)
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: Capsule())
+                            .accessibilityLabel("\(model.items.count - thumbnails.count) more selected photos")
+                    }
+                    if let id = localPreview.id, let index = thumbnails.firstIndex(where: { $0.id == id }) {
+                        Text(thumbnails[index].filename ?? "Photo \(index + 1)")
+                            .font(.caption).lineLimit(2)
+                        Text(thumbnails[index].image == nil ? "Thumbnail unavailable" : "Cached thumbnail · Not full-res").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("Preview is local. Tags apply to the entire Photos selection.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            if !layout.inspectorInline {
-                drawerButton(.inspector, title: "Selection", symbol: "sidebar.right")
-                    .focused($focusedElement, equals: .inspectorAccess)
-                    .accessibilityFocused($accessibilityFocusedElement, equals: .inspectorAccess)
-            }
-            Spacer(minLength: 0)
         }
-        .buttonStyle(.bordered)
     }
 
-    private func drawerButton(_ pane: TagWorkspacePane, title: String, symbol: String) -> some View {
-        Button {
-            openDrawer = TagWorkspaceEffectiveLayout.toggledDrawer(current: openDrawer, requested: pane)
-        } label: {
-            Label(title, systemImage: symbol)
+    private func cachedImage(_ image: NSImage?) -> some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color(nsColor: .controlBackgroundColor)
+                if let image {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .accessibilityLabel("Cached photo thumbnail")
+                } else {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                        .accessibilityLabel("Thumbnail unavailable")
+                }
+            }
         }
-        .help("Show \(title) pane")
-        .accessibilityIdentifier("tagDrawer.\(pane.rawValue)")
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
     private func drawerContainer(for pane: TagWorkspacePane) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Text(pane == .categoryRail ? "Categories" : "Selection")
+                Text(pane.title)
                     .font(.headline)
                 Spacer()
                 Button {
@@ -270,7 +453,7 @@ struct TagWorkspaceView: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Close drawer")
-                .accessibilityLabel("Close \(pane == .categoryRail ? "Categories" : "Selection") drawer")
+                .accessibilityLabel("Close \(pane.title) drawer")
                 .focused($focusedElement, equals: .drawerClose)
                 .accessibilityFocused($accessibilityFocusedElement, equals: .drawerClose)
             }
@@ -303,7 +486,7 @@ struct TagWorkspaceView: View {
     }
 
     private func closeDrawer() {
-        if openDrawer != nil { openDrawer = nil }
+        if presentation.drawerPane != nil { presentation = .none }
     }
 
     private func divider(pane: TagWorkspacePane) -> some View {

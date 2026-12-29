@@ -9,6 +9,7 @@ nonisolated struct NativeQALaunch {
     static let flag = "-nativeTagQA"
     static let fixtureFlag = "-qaFixture"
     static let outcomeFlag = "-qaOutcome"
+    static let pendingRecoveryFlag = "-qaPendingRecovery"
     static let defaultsSuite = "PhotoTagger.NativeQA"
     static let indicator = "ISOLATED NATIVE QA"
     static let current = NativeQALaunch(arguments: ProcessInfo.processInfo.arguments)
@@ -16,6 +17,7 @@ nonisolated struct NativeQALaunch {
     let isEnabled: Bool
     let fixture: NativeQAFixtureKind
     let outcome: NativeQASimulatedOutcome
+    let seedPendingRecovery: Bool
 
     init(arguments: [String]) {
         func value(after flag: String) -> String? {
@@ -24,28 +26,134 @@ nonisolated struct NativeQALaunch {
             return arguments[index + 1]
         }
         isEnabled = arguments.contains(Self.flag)
+        seedPendingRecovery = isEnabled && arguments.contains(Self.pendingRecoveryFlag)
         fixture = value(after: Self.fixtureFlag).flatMap(NativeQAFixtureKind.init(rawValue:)) ?? .sixMixed
         outcome = value(after: Self.outcomeFlag).flatMap(NativeQASimulatedOutcome.init(rawValue:)) ?? .accepted
     }
 }
 #endif
 
-enum AppIsolationMode {
-    static var isEnabled: Bool {
-        if UITestLaunch.current.isEnabled { return true }
-        #if DEBUG
-        return NativeQALaunch.current.isEnabled
+nonisolated enum AppExecutionMode: Equatable {
+    case production
+    case uiTest
+    case blockedTestLaunch
+    case nativeQA
+    case hostedXCTest
+
+    /// The one process-wide decision is made before the app delegate constructs its model.
+    nonisolated static let current: Self = {
+        #if DEBUG && HOSTED_ISOLATION_VERIFICATION
+        return .hostedXCTest
         #else
-        return false
+        return detect(arguments: ProcessInfo.processInfo.arguments,
+                      environment: ProcessInfo.processInfo.environment,
+                      isDebug: _isDebugBuild)
         #endif
+    }()
+
+    static func detect(arguments: [String], environment: [String: String], isDebug: Bool) -> Self {
+        // XCTest may provide either marker depending on the host runner. Presence is enough:
+        // empty or malformed values still fail closed into the isolated test path.
+        if environment.keys.contains("XCTestConfigurationFilePath")
+            || environment.keys.contains("XCTestBundlePath") {
+            return .hostedXCTest
+        }
+        if UITestLaunch(arguments: arguments).isEnabled {
+            #if DEBUG
+            return isDebug ? .uiTest : .blockedTestLaunch
+            #else
+            return .blockedTestLaunch
+            #endif
+        }
+        #if DEBUG
+        if isDebug && NativeQALaunch(arguments: arguments).isEnabled { return .nativeQA }
+        #endif
+        return .production
     }
 
+    var isolatesPhotosServices: Bool {
+        self != .production
+    }
+}
+
+nonisolated private let _isDebugBuild: Bool = {
+    #if DEBUG
+    true
+    #else
+    false
+    #endif
+}()
+
+/// Counts contain only operation names and totals. They are never reset during a process.
+nonisolated enum PhotosBoundaryAudit {
+    enum Operation: String, CaseIterable, Sendable {
+        case scripting, automation, discovery, database, selection, album, metadata, thumbnail, persistence
+    }
+    enum Kind: String, Sendable { case construction, execution, rejected, synthetic }
+    struct Event: Hashable, Sendable {
+        let operation: Operation
+        let kind: Kind
+    }
+    private final class Storage: @unchecked Sendable {
+        let lock = NSLock()
+        var counts: [Event: Int] = [:]
+    }
+    private static let storage = Storage()
+    static func record(_ operation: Operation, _ kind: Kind) {
+        storage.lock.lock()
+        defer { storage.lock.unlock() }
+        storage.counts[Event(operation: operation, kind: kind), default: 0] += 1
+    }
+    static func count(_ operation: Operation, _ kind: Kind) -> Int {
+        storage.lock.lock()
+        defer { storage.lock.unlock() }
+        return storage.counts[Event(operation: operation, kind: kind), default: 0]
+    }
+    /// Call immediately before a live resource is accessed.
+    static func permit(_ operation: Operation) -> Bool {
+        guard !AppExecutionMode.current.isolatesPhotosServices else {
+            record(operation, .rejected)
+            return false
+        }
+        record(operation, .execution)
+        return true
+    }
+    static var markerPresence: (configuration: Bool, bundle: Bool) {
+        let env = ProcessInfo.processInfo.environment
+        return (env["XCTestConfigurationFilePath"] != nil, env["XCTestBundlePath"] != nil)
+    }
+}
+
+/// Each hosted model owns its defaults. The app's SwiftUI and appearance stores use
+/// a separate process-owned suite established before their initialization.
+@MainActor
+final class HostedDefaults {
+    let name: String
+    let defaults: UserDefaults
+    init() {
+        name = "PhotoTagger.Hosted.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: name) else {
+            preconditionFailure("Hosted defaults unavailable")
+        }
+        self.defaults = defaults
+    }
+    deinit { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+    static let application = HostedDefaults()
+}
+
+enum AppIsolationMode {
+    static var isEnabled: Bool { AppExecutionMode.current.isolatesPhotosServices }
+
     static var preferences: UserDefaults {
+        if AppExecutionMode.current == .hostedXCTest { return HostedDefaults.application.defaults }
         #if DEBUG
-        if NativeQALaunch.current.isEnabled {
+        if AppExecutionMode.current == .nativeQA {
             return UserDefaults(suiteName: NativeQALaunch.defaultsSuite) ?? UserDefaults()
         }
         #endif
+        if AppExecutionMode.current.isolatesPhotosServices {
+            return UserDefaults(suiteName: AppAppearancePreference.uiTestSuiteName) ?? UserDefaults()
+        }
         return .standard
     }
 }
