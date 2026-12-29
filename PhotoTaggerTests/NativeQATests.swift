@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SQLite3
 import Testing
 @testable import Photo_Tagger
@@ -243,6 +244,24 @@ struct NativeQATests {
         for operation in PhotosBoundaryAudit.Operation.allCases {
             print("BOUNDARY_OPERATIONS \(operation.rawValue) synthetic=\(PhotosBoundaryAudit.count(operation, .synthetic)) rejected=\(PhotosBoundaryAudit.count(operation, .rejected)) execution=\(PhotosBoundaryAudit.count(operation, .execution))")
         }
+    }
+
+    @Test
+    func backgroundPollingPreservesConfirmedSelectionAndUndoAvailability() async {
+        let model = TaggerModel(hostedItems: [SelectedItem(id: "POLL", keywords: [])])
+        await model.forceRefresh()
+        await model.toggle("Test")
+        #expect(model.canUndoKeywordOperation)
+        var states: [SelectionReadState] = []
+        var busyValues: [Bool] = []
+        let stateSubscription = model.$selectionReadState.dropFirst().sink { states.append($0) }
+        let busySubscription = model.$busy.dropFirst().sink { busyValues.append($0) }
+        for _ in 0..<3 { await model.pollSelectionOnce() }
+        #expect(states.isEmpty)
+        #expect(busyValues.isEmpty)
+        #expect(model.selectionReadState == .valid)
+        #expect(model.canUndoKeywordOperation)
+        withExtendedLifetime((stateSubscription, busySubscription)) {}
     }
 
     @Test

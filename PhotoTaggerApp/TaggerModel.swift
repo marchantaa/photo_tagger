@@ -79,6 +79,8 @@ final class TaggerModel: ObservableObject {
     @Published private(set) var isPhotosRunning: Bool
 
     @Published private(set) var busy = false
+    // Background reads share the operation lock without changing visible busy controls.
+    private var selectionPollInFlight = false
     private let keywordTestTransport: (any KeywordMetadataTestTransport)?
     private let keywordTestJournalURL: URL?
     @Published private var pendingWrites: [String: PendingKeywordWrite] = [:]
@@ -325,15 +327,20 @@ final class TaggerModel: ObservableObject {
         await refreshLibrary()
         var tick = 0
         while !Task.isCancelled {
-            if !busy {
-                busy = true
-                await fetchSelection()
-                busy = false
-            }
+            await pollSelectionOnce()
             tick += 1
             if tick % 30 == 0 { await refreshLibrary() }   // re-read counts about every 30 s
             try? await Task.sleep(for: .seconds(pollSeconds))
         }
+    }
+
+    /// Keep the last confirmed selection visible during a background read.
+    /// Explicit operations wait for this read and then validate their own scope.
+    func pollSelectionOnce() async {
+        guard !busy, !selectionPollInFlight, !Task.isCancelled else { return }
+        selectionPollInFlight = true
+        defer { selectionPollInFlight = false }
+        await fetchSelection(background: true)
     }
 
     // MARK: Selection
@@ -414,30 +421,36 @@ final class TaggerModel: ObservableObject {
     }
     #endif
 
-    private func fetchSelection() async {
-        selectionReadState = .refreshing
+    private func setSelectionReadState(_ state: SelectionReadState) {
+        if selectionReadState != state { selectionReadState = state }
+    }
+
+    private func fetchSelection(background: Bool = false) async {
+        if !background || selectionReadState != .valid {
+            setSelectionReadState(.refreshing)
+        }
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
             guard nativeQAReady else {
-                selectionReadState = .invalid
+                setSelectionReadState(.invalid)
                 setItems([])
                 status = "QA initialization error: \(nativeQAError ?? "unknown isolated QA failure")"
                 return
             }
-            selectionReadState = .valid
+            setSelectionReadState(.valid)
             return
         }
         #endif
         if executionMode == .hostedXCTest, let hostedItems {
             PhotosBoundaryAudit.record(.selection, .synthetic)
             setItems(hostedItems)
-            selectionReadState = .valid
+            setSelectionReadState(.valid)
             return
         }
         let running = photosRunning
         if running != isPhotosRunning { isPhotosRunning = running }
         guard running else {
-            selectionReadState = .invalid
+            setSelectionReadState(.invalid)
             setItems([])
             status = "Open Photos and select some photos."
             return
@@ -446,17 +459,17 @@ final class TaggerModel: ObservableObject {
         if uiTest != nil {
             PhotosBoundaryAudit.record(.selection, .synthetic)
             setItems([])
-            selectionReadState = .valid
+            setSelectionReadState(.valid)
             return
         }
         guard PhotosBoundaryAudit.permit(.selection) else {
-            selectionReadState = .invalid
+            setSelectionReadState(.invalid)
             setItems([])
             return
         }
         let (out, err) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionScript, timeout: 10)
         if !err.isEmpty {
-            selectionReadState = .invalid
+            setSelectionReadState(.invalid)
             // Don't keep showing (and tagging) a selection we can't confirm.
             setItems([])
             status = PhotosAutomation.friendlyError(err)
@@ -468,12 +481,12 @@ final class TaggerModel: ObservableObject {
         }
         let snapshot = PhotosAutomation.parseSelectionSnapshot(out)
         setItems(snapshot.items)
-        selectionReadState = snapshot.state
+        setSelectionReadState(snapshot.state)
     }
 
     /// Manual "Refresh" button: re-read the selection right now.
     func forceRefresh() async {
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy || selectionPollInFlight { try? await Task.sleep(for: .milliseconds(50)) }
         busy = true
         defer { busy = false }
         await fetchSelection()
@@ -484,7 +497,7 @@ final class TaggerModel: ObservableObject {
     /// Click a button: add to all, or remove from all if every selected photo already has it.
     /// forceRemove: always remove (used by the ✕ on the "On selection" tags).
     func toggle(_ kw: String, forceRemove: Bool = false) async {
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy || selectionPollInFlight { try? await Task.sleep(for: .milliseconds(50)) }
         busy = true
         defer { busy = false }
 
@@ -562,7 +575,7 @@ final class TaggerModel: ObservableObject {
     }
 
     func undo() async {
-        while busy {
+        while busy || selectionPollInFlight {
             if Task.isCancelled { return }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -604,7 +617,7 @@ final class TaggerModel: ObservableObject {
     func addNewKeyword(_ raw: String, expectedIDs: Set<String>) async -> Bool {
         let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty, !expectedIDs.isEmpty else { return false }
-        while busy {
+        while busy || selectionPollInFlight {
             if Task.isCancelled { return false }
             #if DEBUG
             if executionMode == .hostedXCTest { hostedNewKeywordWaiting?() }
@@ -651,7 +664,7 @@ final class TaggerModel: ObservableObject {
             return Dictionary(changes.map { ($0.assetID, .failed("Isolated QA: Review Center writes are disabled.")) }, uniquingKeysWith: { first, _ in first })
         }
         #endif
-        while busy {
+        while busy || selectionPollInFlight {
             if Task.isCancelled { return [:] }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -858,7 +871,7 @@ final class TaggerModel: ObservableObject {
     }
 
     private func executeKeywordReconciliation() async -> KeywordWriteResult {
-        while busy {
+        while busy || selectionPollInFlight {
             if Task.isCancelled { return KeywordWriteResult(error: "Cancelled.") }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -1074,7 +1087,7 @@ final class TaggerModel: ObservableObject {
         isCreatingAlbum = true
         defer { isCreatingAlbum = false }
 
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy || selectionPollInFlight { try? await Task.sleep(for: .milliseconds(50)) }
         busy = true
         defer { busy = false }
 
@@ -1154,7 +1167,7 @@ final class TaggerModel: ObservableObject {
         // Hold `busy` for the whole build, like the tagging actions do. Otherwise the selection
         // poll keeps running: while Photos waits on its own "Add N photos?" prompts the poll's
         // read times out and overwrites the progress or final message with "Photos isn't responding".
-        while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        while busy || selectionPollInFlight { try? await Task.sleep(for: .milliseconds(50)) }
         busy = true
         defer { busy = false }
 
