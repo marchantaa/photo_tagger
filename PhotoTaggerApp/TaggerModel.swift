@@ -1074,7 +1074,7 @@ final class TaggerModel: ObservableObject {
     /// reveals it in Photos, and reports the result in `status`. Returns `true` when the queue
     /// album was built and opened so callers can switch straight to Tag mode.
     @discardableResult
-    func openFilterWorkQueue(named rawName: String, filter: FilterExpression) async -> Bool {
+    func openFilterWorkQueue(named rawName: String, filter: FilterExpression, albumName: String? = nil) async -> Bool {
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
             status = "Isolated QA: Photos album operations are disabled."
@@ -1083,7 +1083,8 @@ final class TaggerModel: ObservableObject {
         #endif
         let baseName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseName.isEmpty, !isCreatingAlbum else { return false }
-        let name = Self.workQueueAlbumName(for: baseName)
+        let name = albumName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? Self.workQueueAlbumName(for: baseName)
+        guard !name.isEmpty else { return false }
         isCreatingAlbum = true
         defer { isCreatingAlbum = false }
 
@@ -1118,7 +1119,7 @@ final class TaggerModel: ObservableObject {
 
         status = AlbumStatus.progressMessage(name: name, added: 0, total: matches.uuids.count)
         if uiTest != nil { uiTestLaunchedPhotos = true }
-        let result = await albums.build(name: name, uuids: matches.uuids) { added, total in
+        let result = await albums.createNew(name: name, uuids: matches.uuids) { added, total in
             await MainActor.run { self.status = AlbumStatus.progressMessage(name: name, added: added, total: total) }
         }
         switch result {
@@ -1126,10 +1127,10 @@ final class TaggerModel: ObservableObject {
             status = failure.message
             return false
         case .success(let r):
-            await albums.reveal(name)
+            if r.failed == 0 && matches.withoutID == 0 { await albums.revealCreated(r) }
             let skipped = matches.withoutID > 0 ? " (\(matches.withoutID) without a Photos ID skipped)" : ""
             status = "Queue “\(name)” has \(r.added) item(s)\(skipped). Select them in Photos to tag."
-            return true
+            return r.failed == 0 && matches.withoutID == 0
         }
     }
 
@@ -1198,14 +1199,14 @@ final class TaggerModel: ObservableObject {
 
         status = AlbumStatus.progressMessage(name: name, added: 0, total: matches.uuids.count)
         if uiTest != nil { uiTestLaunchedPhotos = true }
-        let result = await albums.build(name: name, uuids: matches.uuids) { added, total in
+        let result = await albums.createNew(name: name, uuids: matches.uuids) { added, total in
             await MainActor.run { self.status = AlbumStatus.progressMessage(name: name, added: added, total: total) }
         }
         switch result {
         case .failure(let failure):
             status = failure.message
         case .success(let r):
-            await albums.reveal(name)
+            if r.failed == 0 { await albums.revealCreated(r) }
             status = AlbumStatus.filterAlbumMessage(r, previewedCount: previewedCount,
                                                     matchedNow: matches.matchCount,
                                                     skippedWithoutID: matches.withoutID)

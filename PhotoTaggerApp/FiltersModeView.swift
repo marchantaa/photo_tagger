@@ -1,5 +1,15 @@
 import SwiftUI
 
+nonisolated enum FiltersLayoutTier: Equatable {
+    case stacked, twoPane, threePane
+
+    static func forWidth(_ width: Double) -> Self {
+        if width >= 900 { return .threePane }
+        if width >= 640 { return .twoPane }
+        return .stacked
+    }
+}
+
 struct FiltersModeView: View {
     @EnvironmentObject private var model: TaggerModel
     // Owned by ContentView so the draft and preview survive switching to Tag and back.
@@ -8,6 +18,10 @@ struct FiltersModeView: View {
     let savedFilters: SavedFilterLibrary
     var onSwitchToTag: (() -> Void)? = nil
     @State private var isLoading = false
+    @State private var showingSaved = false
+    private enum KeyboardTarget: Hashable { case savedTrigger, savedClose }
+    @FocusState private var keyboardTarget: KeyboardTarget?
+    @State private var showingPreview = false
     // The running preview and a generation token. Editing the draft bumps the generation, so
     // a preview that finishes for an older filter is discarded instead of overwriting the UI.
     @State private var previewTask: Task<Void, Never>?
@@ -25,29 +39,85 @@ struct FiltersModeView: View {
         model.library == nil ? nil : Set(model.allKeywords)
     }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            SavedFiltersSidebar(
-                library: savedFilters,
-                draft: $draft,
-                libraryKeywords: libraryKeywords,
-                onOpenQueue: { filter in
-                    openQueue(named: filter.name, expression: filter.expression)
-                }
-            )
-            .frame(minWidth: 170, idealWidth: 200, maxWidth: 240, maxHeight: .infinity, alignment: .topLeading)
-
-            Divider()
-
-            editor
-                .frame(minWidth: 280, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
-
-            Divider()
-
-            previewPane
-                .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    private var sidebar: some View {
+        SavedFiltersSidebar(library: savedFilters, draft: $draft, libraryKeywords: libraryKeywords) { filter in
+            showingSaved = false
+            requestQueue(named: filter.name, expression: filter.expression)
         }
-        .padding(16)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let tier = FiltersLayoutTier.forWidth(Double(geometry.size.width))
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if tier != .threePane {
+                        Button { showingSaved = true } label: {
+                            Label("Saved Filters", systemImage: "sidebar.left")
+                        }
+                        .focused($keyboardTarget, equals: .savedTrigger)
+                        .accessibilityIdentifier("filtersSavedDrawerButton")
+                    }
+                    if tier == .threePane {
+                        HStack(alignment: .top, spacing: 16) {
+                            sidebar.frame(width: 200, alignment: .topLeading)
+                            Divider()
+                            editor.frame(minWidth: 280, idealWidth: 360, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
+                            Divider()
+                            ScrollView { previewPane }.frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    } else if tier == .twoPane {
+                        HStack(alignment: .top, spacing: 16) {
+                            editor.frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            Divider()
+                            ScrollView { previewPane }.frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    } else {
+                        Picker("Filters section", selection: $showingPreview) {
+                            Text("Editor").tag(false)
+                            Text("Preview").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        if showingPreview {
+                            ScrollView { previewPane }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        } else {
+                            editor
+                        }
+                    }
+                }
+                .padding(16)
+                .disabled(showingSaved && tier != .threePane)
+                .accessibilityHidden(showingSaved && tier != .threePane)
+                if showingSaved && tier != .threePane {
+                    Color.black.opacity(0.24)
+                        .ignoresSafeArea()
+                        .onTapGesture { showingSaved = false }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button("Close Saved Filters") { showingSaved = false }
+                            .focused($keyboardTarget, equals: .savedClose)
+                            .keyboardShortcut(.cancelAction)
+                        sidebar
+                    }
+                    .padding(16)
+                    .frame(width: min(300, max(180, geometry.size.width - 32)), alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .background(.regularMaterial)
+                    .accessibilityElement(children: .contain)
+                }
+            }
+            .onChange(of: showingSaved) { _, isShowing in
+                guard tier != .threePane else { return }
+                Task { @MainActor in
+                    await Task.yield()
+                    guard showingSaved == isShowing else { return }
+                    keyboardTarget = isShowing ? .savedClose : .savedTrigger
+                }
+            }
+            .onChange(of: tier) { _, new in
+                if new == .threePane { showingSaved = false }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if UITestLaunch.current.isEnabled { AppearanceProbe() }
         }
@@ -60,8 +130,14 @@ struct FiltersModeView: View {
                 albumRequest = nil
                 showAlbumStatus = true
                 Task {
-                    await model.createAlbum(named: name, filter: request.expression,
-                                            previewedCount: request.matchCount)
+                    if request.action == .queue {
+                        if await model.openFilterWorkQueue(named: request.suggestedName, filter: request.expression, albumName: name) {
+                            onSwitchToTag?()
+                        }
+                    } else {
+                        await model.createAlbum(named: name, filter: request.expression,
+                                                previewedCount: request.matchCount)
+                    }
                 }
             } onCancel: {
                 albumRequest = nil
@@ -240,7 +316,7 @@ struct FiltersModeView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if value.matchCount > 0 {
-                    HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Button {
                             albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
                                                         matchCount: value.matchCount,
@@ -253,13 +329,13 @@ struct FiltersModeView: View {
                         .help("Make a Photos album containing every matching photo. You confirm first.")
 
                         Button {
-                            openQueue(named: suggestedAlbumName, expression: filter)
+                            requestQueue(named: suggestedAlbumName, expression: filter)
                         } label: {
                             Label("Open in Tag Queue", systemImage: "tag")
                         }
                         .disabled(model.isCreatingAlbum)
                         .accessibilityIdentifier("openTagQueueButton")
-                        .help("Build or replace a “To Tag” Photos album with these matches, open it in Photos, and switch to Tag mode.")
+                        .help("Create a new Photos album with these matches, then open Tag mode after confirmation.")
                     }
                     photosNotRunningNote
                     sampleGrid(value)
@@ -349,6 +425,7 @@ struct FiltersModeView: View {
             // wanted: not cancelled, no newer run or edit since, and the draft is unchanged.
             guard !Task.isCancelled, generation == previewGeneration, draft == snapshot else { return }
             preview = result
+            showingPreview = true
             if case .success(let value) = result,
                let current = savedFilters.current,
                FilterDraft(current.expression).expression == expression {
@@ -360,14 +437,20 @@ struct FiltersModeView: View {
     }
 
     @MainActor
-    private func openQueue(named name: String, expression: FilterExpression) {
-        showAlbumStatus = true
+    private func requestQueue(named name: String, expression: FilterExpression) {
         Task {
-            if await model.openFilterWorkQueue(named: name, filter: expression) {
-                onSwitchToTag?()
+            let result = await model.previewFilter(expression)
+            guard case .success(let value) = result, value.matchCount > 0 else {
+                showAlbumStatus = true
+                model.status = "No matching photos could be confirmed. No album was created."
+                return
             }
+            albumRequest = AlbumRequest(action: .queue,
+                                        suggestedName: TaggerModel.workQueueAlbumName(for: name),
+                                        matchCount: value.matchCount, expression: expression)
         }
     }
+
 }
 
 /// Under `-uiTesting` only: reports the color scheme and contrast SwiftUI actually resolved, so UI
@@ -482,23 +565,55 @@ private struct FilterConditionRow: View {
     let issues: [FilterExpression.Issue]
     let keywords: [String]
 
+    @State private var compact = false
+
     var body: some View {
+        Group {
+            if compact {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        conditionPicker
+                        Spacer(minLength: 0)
+                        rowActions
+                    }
+                    keywordPicker
+                }
+            } else {
+                HStack(spacing: 8) {
+                    conditionPicker
+                    keywordPicker
+                    rowActions
+                }
+            }
+        }
+        .padding(8)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 420 } action: { compact = $0 }
+        .background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(issues.isEmpty ? .clear : Color.orange))
+    }
+
+    private var conditionPicker: some View {
+        Picker("Condition", selection: matchBinding) {
+            ForEach(FilterDraft.Match.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityLabel("Condition type")
+    }
+
+    private var keywordPicker: some View {
+        Picker("Keyword", selection: keywordBinding) {
+            Text("Choose keyword…").tag(String?.none)
+            ForEach(keywords, id: \.self) { Text($0).tag(Optional($0)) }
+        }
+        .labelsHidden()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(condition.keyword ?? "Choose keyword")
+        .accessibilityLabel("Keyword")
+    }
+
+    private var rowActions: some View {
         HStack(spacing: 8) {
-            Picker("Condition", selection: matchBinding) {
-                ForEach(FilterDraft.Match.allCases) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityLabel("Condition type")
-
-            Picker("Keyword", selection: keywordBinding) {
-                Text("Choose keyword…").tag(String?.none)
-                ForEach(keywords, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Keyword")
-
             Button {
                 draft.wrap(condition.id)
             } label: {
@@ -516,9 +631,6 @@ private struct FilterConditionRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Remove condition")
         }
-        .padding(8)
-        .background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(issues.isEmpty ? .clear : Color.orange))
     }
 
     private var matchBinding: Binding<FilterDraft.Match> {

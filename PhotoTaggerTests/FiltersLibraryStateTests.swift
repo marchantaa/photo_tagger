@@ -54,3 +54,14 @@ struct FiltersLibraryStateTests {
         }
     }
 }
+
+
+@Suite("Filters layout tiers")
+struct FiltersLayoutTierTests {
+    @Test func boundaries() {
+        #expect(FiltersLayoutTier.forWidth(639) == .stacked)
+        #expect(FiltersLayoutTier.forWidth(640) == .twoPane)
+        #expect(FiltersLayoutTier.forWidth(899) == .twoPane)
+        #expect(FiltersLayoutTier.forWidth(900) == .threePane)
+    }
+}

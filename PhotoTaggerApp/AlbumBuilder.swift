@@ -42,6 +42,7 @@ nonisolated struct AlbumBuildResult: Equatable, Sendable {
     var requested: Int
     /// Items Photos accepted.
     var added: Int
+    var createdID: String? = nil
     var failed: Int { requested - added }
 }
 
@@ -114,12 +115,58 @@ nonisolated struct AlbumBuilder: Sendable {
         return .success(AlbumBuildResult(albumName: name, requested: ids.count, added: added))
     }
 
+    /// Create a new album for a filter without deleting or modifying an existing album.
+    /// Use the returned ID for additions so a duplicate name cannot redirect them.
+    func createNew(name: String, uuids: [String],
+                   progress: @escaping @Sendable (Int, Int) async -> Void = { _, _ in })
+        async -> Result<AlbumBuildResult, AlbumBuildFailure> {
+        guard permitOperation() else { return .failure(AlbumBuildFailure(rawError: "ISOLATED")) }
+        guard await albumExists(name) == false else {
+            return .failure(AlbumBuildFailure(rawError: "Album name is already in use or could not be checked. Choose another name."))
+        }
+        let q = PhotosAutomation.asQuote(name)
+        let script = """
+        tell application "Photos"
+            if exists album \(q) then return "NAME_COLLISION"
+            set createdAlbum to make new album named \(q)
+            return id of createdAlbum
+        end tell
+        """
+        let (out, err) = await scripting.run(script, timeout: 60)
+        let id = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard err.isEmpty, !id.isEmpty, id != "NAME_COLLISION" else {
+            return .failure(AlbumBuildFailure(rawError: err.isEmpty ? "Album creation could not be confirmed. Check Photos before retrying." : err))
+        }
+        let target = "id " + PhotosAutomation.asQuote(id)
+        let ids = uuids.map(Self.mediaItemID)
+        let size = max(1, chunkSize)
+        var added = 0
+        for start in stride(from: 0, to: ids.count, by: size) {
+            let chunk = Array(ids[start..<min(start + size, ids.count)])
+            if await add(chunk, to: target, timeout: 60) {
+                added += chunk.count
+            } else {
+                for item in chunk {
+                    if await add([item], to: target, timeout: 15) { added += 1 }
+                }
+            }
+            await progress(added, ids.count)
+        }
+        return .success(AlbumBuildResult(albumName: name, requested: ids.count, added: added, createdID: id))
+    }
+
     /// Brings Photos forward and shows the album. Failures are ignored; the album still exists.
     func reveal(_ name: String) async {
         guard permitOperation() else { return }
         let q = PhotosAutomation.asQuote(name)
         _ = await scripting.run("tell application \"Photos\"\nactivate\nspotlight album \(q)\nend tell\nreturn \"ok\"",
                                 timeout: 6)
+    }
+
+    func revealCreated(_ result: AlbumBuildResult) async {
+        guard let id = result.createdID, permitOperation() else { return }
+        let q = PhotosAutomation.asQuote(id)
+        _ = await scripting.run("tell application \"Photos\"\nactivate\nspotlight album id \(q)\nend tell\nreturn \"ok\"", timeout: 6)
     }
 
     private func add(_ ids: [String], to quotedAlbum: String, timeout: Double) async -> Bool {

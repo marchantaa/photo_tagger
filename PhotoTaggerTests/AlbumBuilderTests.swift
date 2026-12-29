@@ -104,6 +104,50 @@ struct AlbumBuilderTests {
         #expect(!script.contains("delete") && !script.contains("make new") && !isAdd(script))
     }
 
+    @Test func filterAlbumCreationPreservesExistingAlbums() async throws {
+        let fake = FakeScripting(output: { script in
+            script.contains("return (exists album") ? "false" : (script.contains("return id of createdAlbum") ? "NEW-ID" : "ok")
+        })
+        let result = try await AlbumBuilder(scripting: fake).createNew(name: "Dogs", uuids: ["A"]).get()
+        #expect(result.added == 1)
+        #expect(!fake.scripts.contains { $0.contains("delete album") })
+        #expect(fake.scripts.last?.contains("to album id \"NEW-ID\"") == true)
+    }
+
+    @Test(arguments: ["true", "unknown"])
+    func filterAlbumCreationStopsOnCollisionOrUnknown(answer: String) async {
+        let fake = FakeScripting(output: { _ in answer })
+        let result = await AlbumBuilder(scripting: fake).createNew(name: "Dogs", uuids: ["A"])
+        if case .success = result { Issue.record("Expected a blocked album creation") }
+        #expect(fake.scripts.count == 1)
+        #expect(!fake.scripts[0].contains("make new"))
+    }
+
+    @Test func filterAlbumCreationStopsIfNameAppearsAfterPreflight() async {
+        let fake = FakeScripting(output: { script in
+            script.contains("return (exists album") ? "false" : "NAME_COLLISION"
+        })
+        let result = await AlbumBuilder(scripting: fake).createNew(name: "Dogs", uuids: ["A"])
+        if case .success = result { Issue.record("A racing collision must stop creation") }
+        #expect(fake.scripts.count == 2)
+        #expect(!fake.scripts.contains(where: isAdd))
+        #expect(!fake.scripts.contains { $0.contains("delete album") })
+    }
+
+    @Test func filterAlbumReportsPartialAddsToTheNewID() async throws {
+        let fake = FakeScripting(
+            failWhen: { isAdd($0) && $0.contains("B/L0/001") },
+            output: { script in
+                script.contains("return (exists album") ? "false" : (script.contains("return id of createdAlbum") ? "NEW-ID" : "ok")
+            }
+        )
+        let result = try await AlbumBuilder(scripting: fake).createNew(name: "Dogs", uuids: ["A", "B"]).get()
+        #expect(result.added == 1)
+        #expect(result.failed == 1)
+        #expect(result.createdID == "NEW-ID")
+        #expect(fake.scripts.filter(isAdd).allSatisfy { $0.contains("to album id \"NEW-ID\"") })
+    }
+
     @Test func albumExistsIsNilWhenPhotosCantBeAsked() async {
         let fake = FakeScripting(failWhen: { _ in true })
         #expect(await AlbumBuilder(scripting: fake).albumExists("Dogs") == nil)
@@ -137,7 +181,7 @@ struct AlbumStatusTests {
 
     @MainActor
     @Test func openFilterWorkQueueBuildsAndRevealsQueueAlbum() async {
-        let fake = FakeScripting()
+        let fake = FakeScripting(output: { $0.contains("return (exists album") ? "false" : "ok" })
         let launch = UITestLaunch(arguments: ["-uiTesting", "YES"])
         let model = TaggerModel(scripting: fake, launch: launch)
 
