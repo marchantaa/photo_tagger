@@ -27,6 +27,16 @@ Phase 01 planning target: provide one app-level System / Light / Dark preference
 
 ## Workspace boundaries
 
+### Refined Phase 02 approved scope
+
+The refined Phase 02 visual design package is approved for the **Tag workspace only**. Earlier planning text for full workspace customization is superseded for Phase 02. Keep the shared shell and Filters, Intelligence, Review, Dashboard, and Settings behavior protected. Future Intelligence references in the package are illustrative and out of scope. Visual design acceptance does not establish native implementation acceptance; see `PHASE_02G_0_ENGINEERING_PREFLIGHT.md`.
+
+### Earlier Phase 02 planning direction (superseded where it conflicts)
+
+- Plan full workspace customization across the Photo Tagger workspaces. The detailed user controls, scope per workspace, persistence, and reset behavior must be made explicit in the Phase 02 design plan before implementation.
+- Keep workspace customization compatible with a future Intelligence integration. This is an architectural/design constraint only; Phase 02 adds no Intelligence functionality and does not alter analysis, proposals, vocabulary matching, or apply behavior.
+- Preserve the shared FrameWork Studio shell and all existing workspace behavior unless a separate, explicit product decision approves a change. D6 Tag toolbar overflow is included in Phase 02 planning.
+
 - Filters preserve Boolean expression behavior, preview-only semantics, saved-filter handling, and separate explicit album creation.
 - Intelligence preserves on-device provider provenance, confidence distinctions, existing-vocabulary mapping, and unmatched detections.
 - Review preserves per-item/per-proposal decisions and explicit apply safeguards.

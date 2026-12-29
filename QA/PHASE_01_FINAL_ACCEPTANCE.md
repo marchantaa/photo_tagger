@@ -52,7 +52,11 @@ No standalone Grok final report is available in the repository. This record pres
 
 ## Phase 02 handoff
 
-Phase 02 is **Tag workspace redesign**. Preserve the accepted FrameWork Studio shell and approved references in `Design/FrameWork Studio Decision Guide.md` and `Design/FrameWork Studio Prototype.html`. Preserve current manual tagging behavior, exact-asset Undo semantics, and Photos integration. Add D6 toolbar overflow correction to the scope, with regression coverage for selected-photo state, keyword selection, batch behavior, and Undo. Do not alter production Photos behavior without explicit approval. Phase 02 design and implementation requirements require separate approval; implementation has not started.
+### Phase 02G.0 refinement update
+
+The approved refined design package at `../Design/Phase02/Refined/` supersedes the earlier all-workspace customization wording below. Phase 02 customization is Tag-only; the other workspaces and future Intelligence behavior remain protected. Visual acceptance is distinct from native implementation acceptance, and prototype assertions are not native QA. See `../MD/PHASE_02G_0_ENGINEERING_PREFLIGHT.md` for the verified source architecture and open engineering gates. Implementation remains unauthorized pending architectural review.
+
+Earlier Phase 02 planning proposed full workspace customization and future Intelligence integration constraints. That planning is superseded where it conflicts with the refined approved Tag-only package above. D6 Tag toolbar overflow remains in scope; other workspaces and Intelligence behavior remain protected. Source implementation is not authorized.
 
 ## Human Receipt
 

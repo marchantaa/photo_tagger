@@ -93,7 +93,6 @@ struct AppNavBar: View {
         .buttonStyle(FrameWorkNavigationButtonStyle(isSelected: isSelected))
         .disabled(!item.isAvailable)
         .help(item.isAvailable ? item.title : "\(item.title): coming later")
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
         .accessibilityValue(accessibilityValue(for: item, isSelected: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])

@@ -15,11 +15,11 @@ struct ContentView: View {
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
     @State private var reviewStore = ReviewBatchStore()
-    @State private var personalization = UITestLaunch.current.isEnabled
+    @State private var personalization = AppIsolationMode.isEnabled
         ? PersonalizationStore(fileURL: nil)
         : PersonalizationStore.makeDefault()
-    // Under `-uiTesting`, a seeded library in a temporary folder; the real file is never touched.
-    @State private var savedFilters = UITestLaunch.current.isEnabled
+    // An isolated launch uses a synthetic in-memory library and never opens the user's file.
+    @State private var savedFilters = AppIsolationMode.isEnabled
         ? UITestLaunch.current.makeSavedFilterLibrary()
         : SavedFilterLibrary.makeDefault()
 
@@ -68,7 +68,7 @@ struct ContentView: View {
                     SettingsView(personalization: personalization)
                 default:
                     // Tag is also the fallback for sections that aren't available yet.
-                    KeywordPanelView(filter: $tagFilter, newKeyword: $newKeyword)
+                    TagWorkspaceView(filter: $tagFilter, newKeyword: $newKeyword)
                 }
             }
             .frame(minWidth: 600, minHeight: 400)
@@ -83,6 +83,7 @@ struct ContentView: View {
                 }
             }
         }
+        .defaultAppStorage(AppIsolationMode.preferences)
     }
 
     /// Under `-uiTesting` only: the production panel is a non-activating floating NSPanel that is

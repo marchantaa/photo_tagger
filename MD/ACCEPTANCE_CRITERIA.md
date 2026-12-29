@@ -1,21 +1,47 @@
 # Acceptance Criteria
 
+## Phase 02G.1 final disposition (2026-12-28)
+
+**PHASE 02G.1 — ACCEPTED — PASS WITH DEFERRALS**, with architectural acceptance attributed to ChatGPT. NQA-10/NQA-02B are closed for verified single-digit `+2` native coverage; multi-digit overflow remains unverified and deferred to 02G.3. D4 is closed within verified pointer, keyboard-containment, and read-only AX hierarchy scope. Direct AX activation was not performed and is not passed. No release approval is implied; 02G.2 and 02G.3 remain unauthorized. See `../QA/Phase02/PHASE_02G1_ARCHITECTURAL_ACCEPTANCE.md` for evidence and the complete deferral list.
+
+### Human Receipt
+
+- Status: `READY_TO_COMMIT` — review the staged Phase 02G.1 checkpoint. Automated UI tests remain suspended.
+
 ## Phase 01 final disposition — 2026-12-28
 
 **ACCEPTED — PASS WITH DEFERRALS.** The final shared-shell review has no known blockers. Accepted outcomes include the shared FrameWork Studio system, Option B standard NSWindow, D1/D2/D4/D5/D8, V1/V2/R1, read-only Photos integration, and preference persistence. Final counts: Andy menus 10/10, V1 8/8, V2 14/14; Claude appearance regression 7/7; Grok accepted all six final menu screenshots.
 
 D6 Tag toolbar overflow is deferred to Phase 02. D7 Filters clipping is deferred to Phase 03 with attribution unresolved; test whether Open in Tag Queue increases intrinsic width pressure with active preview results. VoiceOver is waived; other unperformed accessibility checks remain unverified. Keep on Top was not independently reverified; unavailable-library visuals and production Photos writes/Undo remain untested. Automated UI tests remain suspended. See `../QA/PHASE_01_FINAL_ACCEPTANCE.md` for full limitations and distinct verification runs.
 
-## Phase 02 — Tag workspace redesign acceptance criteria
+## Phase 02 — Workspace customization planning criteria (earlier baseline)
+
+### Refined Tag workspace design gate (2026-12-28)
+
+- The refined Phase 02 package in `../Design/Phase02/Refined/` supersedes earlier all-workspace customization planning: approved customization scope is Tag-only.
+- Treat visual acceptance as distinct from native implementation acceptance. The prototype's reported 40/40 Playwright assertions are simulated prototype evidence.
+- Preserve the six approved product decisions and six corrective findings in `PHASE_02_PRODUCT_DECISION_REGISTER.md` and `PHASE_02_CORRECTIVE_FINDINGS.md`.
+- Native acceptance requires verified per-asset write outcomes/reconciliation, responsive feasibility using actual content width and customized pane sizes, selection scope safety, one authoritative exact-asset Undo, and native keyboard/accessibility/appearance checks.
+- No production redesign begins before architectural review and separate implementation authorization. Detailed phase gates are in `PHASE_02G_0_ENGINEERING_PREFLIGHT.md`.
+
+### Earlier approved planning direction (superseded where it conflicts)
+
+- Reconcile the historical Phase 01 acceptance documentation with `QA/PHASE_01_FINAL_ACCEPTANCE.md` as the current verdict.
+- Expand Phase 02 planning to **full workspace customization** across the Photo Tagger workspaces. This earlier direction is superseded by the refined approved Tag-only scope recorded below.
+- Design the workspace model so future Intelligence integration can fit coherently into it. Phase 02 does not add or change Intelligence functionality.
+- Authorization is limited to documentation and design planning. Phase 02 source implementation is not authorized and has not started.
+
+### Earlier planning baseline (superseded where it conflicts)
 
 - Use the accepted FrameWork Studio shell and approved design materials in `Design/`.
-- Preserve existing manual tagging behavior, including current direct-tag scope and outcomes.
+- Earlier planning proposed customization for all workspaces while preserving existing manual tagging behavior. The refined approved Phase 02 scope is Tag-only.
 - Preserve exact-asset Undo behavior and existing error handling.
 - Preserve Photos integration and do not perform production metadata writes during QA.
 - Correct D6 Tag toolbar overflow across the supported minimum, compact, and normal widths without hiding or changing existing tagging actions.
 - Maintain selection state and current keyword state through workspace navigation and responsive layout changes.
 - Add regression coverage for single/multiple selected assets, all/partial/none keyword states, duplicate keyword presentations, keyboard interaction, and Undo.
-- Define and approve detailed visual and behavioral criteria separately before Phase 02 implementation. No Phase 02 implementation has started.
+- Specify future Intelligence integration boundaries without implementing new Intelligence functionality.
+- Define detailed visual and behavioral criteria, customization persistence/reset semantics, and regression coverage in the planning deliverable. Human review is required for visual direction before implementation authorization.
 
 ---
 

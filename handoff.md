@@ -1,3 +1,196 @@
+# Latest relay — Phase 02G.1 accepted checkpoint (2026-12-28)
+
+- Status: `READY_TO_COMMIT` — **PHASE 02G.1 — ACCEPTED — PASS WITH DEFERRALS**, architectural acceptance attributed to ChatGPT.
+- R5 host gates, responsive matrix, customized boundaries/pane persistence, single-digit `+2` native stability, and final targeted drawer safety are accepted within documented scope. NQA-10/NQA-02B and D4 are closed within verified coverage.
+- Deferrals: multi-digit overflow to 02G.3; NQA-09 overall window-frame restoration (low priority); V-003 Release UI-test routing investigation in 02G.5; direct AX activation was NOT PERFORMED and remains unverified; automated UI tests remain suspended. The prior overflow clipping root cause is uncertain; no more correction is required unless regression recurs.
+- No release approval and no 02G.2/02G.3 implementation authorization. Current HEAD remains `b56336789caded50052bfc8aa3578505d4df8efd`; proposed commit message: `Complete Phase 02G.1 responsive Tag workspace foundation`.
+- Full acceptance record: `QA/Phase02/PHASE_02G1_ARCHITECTURAL_ACCEPTANCE.md`.
+
+## Human Receipt
+
+- Status: `READY_TO_COMMIT` — review the staged inventory and preflight. Do not commit without approval.
+
+---
+
+# Latest relay — Phase 02G.1R5 Thumbnail Presentation Stability (2026-12-28)
+
+## Latest relay — Phase 02G.1R5 Final Targeted Safety Verification (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — disposition **PHASE 02G.1R5 — FINAL SAFETY QA PASS** (returned to ChatGPT for Phase 02G.1 architectural acceptance review; 02G.2 and 02G.3 remain unauthorized).
+- Verified on R5 Debug build (`02G1R5HV-20261229T034355Z`): Task A identity/isolation PASS; Task B 4/4 pointer safety PASS (Cat/Sel × Light/Dark, 0 bytes/0 lines recorder delta); Task C keyboard safety PASS (zero focus bleed, zero writes; physical `Escape` HUMAN-REPORTED PASS); Task D read-only AX isolation PASS (direct AX activation NOT PERFORMED due to toolset limitation); Task E synthetic positive control PASS (`QA/Phase02/Phase02G1R5FinalSafetyQA/d4_positive_control_r5.jsonl`, 2 lines / 581 bytes).
+- Full report & evidence: `QA/Phase02/Phase02G1R5FinalSafetyQA/FINAL_SAFETY_QA_REPORT.md`. HEAD unchanged, empty Git index, `default.profraw` intact.
+
+## Latest relay — Phase 02G.1 final acceptance reconciliation (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — disposition **PHASE 02G.1 — TARGETED VERIFICATION REQUIRED**. Do not declare architectural acceptance on behalf of ChatGPT or Andy.
+- R5 host gates pass: Debug/Release, 152 unit functions / 21 suites / 261 expanded cases, 12 UI identifiers excluded, Release QA exclusion pass, V-004 resolved.
+- NQA-10 / NQA-02B are closed for verified single-digit `+2` native coverage. Multi-digit overflow is a fixture limitation, deferred to 02G.3; native rendering is not passed. No 02G.2/02G.3 implementation is authorized.
+- R3/R4 drawer safety evidence remains accepted within scope. R5's recorder 0 bytes/0 lines does not establish a targeted drawer regression or positive control. Complete the focused isolated R5 assignment in `QA/Phase02/PHASE_02G1_FINAL_ACCEPTANCE_RECONCILIATION.md` (pointer, keyboard, read-only AX hierarchy, synthetic positive control; no real Photos).
+- NQA-08 physical Escape is human-reported PASS; virtual-display delivery limitation suspected. NQA-09 overall-window restoration discrepancy is an approved low-severity deferral; pane persistence accepted. Direct AX activation remains unsupported/unverified. V-003 investigation is mandatory during 02G.5 before final Phase 02 acceptance. Prior overflow's native root cause remains uncertain.
+- Git index is empty. Existing work and `default.profraw` are preserved. No source/test changes, builds, tests, install, app interaction, Photos operations, preference mutations, version change, stage, commit, push, deletion, or movement occurred.
+- Full acceptance matrix, exact paths, checkpoint inventory, exclusions, and proposed commit message are in `QA/Phase02/PHASE_02G1_FINAL_ACCEPTANCE_RECONCILIATION.md`.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — complete the focused R5 native safety verification, then return control for final architectural acceptance. Do not start 02G.2/02G.3.
+
+- Status: `BLOCKED_HUMAN` — disposition is **PHASE 02G.1R5 — HOST VERIFICATION REQUIRED**. Phase 02G.1 remains on HOLD; no architectural acceptance and no 02G.2/02G.3 authorization.
+- Scope: targeted thumbnail presentation only. `KeywordPanelView` now fixes horizontal sizing on the thumbnail-plus-badge cluster and prioritizes the actual `+N` count. Thumbnail scrolling, ratios, placeholders, accounting, compact toolbar controls, and responsive pane algorithm remain unchanged.
+- Investigation: R4 showed `+2`; R4-H showed `+` from the same verified binary after reset/relaunch. No native reproduction/frame trace was available. Flexible parent-HStack allocation is a plausible source path only; actual root cause remains uncertain.
+- Debug build passed. Inventory reconciled: 164 identifiers (152 unit, 12 UI); 152 unit identifiers / 159 expanded cases passed, zero failures/skips/not-run. UI tests excluded. Host Release build/static Release QA exclusion and native regression sequence remain outstanding.
+- Full R5 implementation report, exact Debug app hashes, and host/native instructions: `QA/Phase02/Phase02G1R5/PHASE_02G1R5_IMPLEMENTATION_REPORT.md`.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — complete host Release and final Debug verification, then native regression using the exact Debug app identity in the report. Return control to ChatGPT; do not claim architectural acceptance or begin Phase 02G.2/02G.3.
+- No UI tests, app launch, install, Photos operations, preference changes, version changes, staging, commit, or push.
+
+---
+
+## Latest relay — Phase 02G.1R4 final presentation and drawer focus corrections (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — implementation, host verification and regression are complete; independent native QA remains required. Phase 02G.1 remains on HOLD; no architectural acceptance or Phase 02G.2/02G.3 authorization.
+- Repository: `main`, HEAD `b56336789caded50052bfc8aa3578505d4df8efd` (expected), version/build 4/1, index empty. Existing modifications, artifacts, prior reports and evidence were preserved, including `d4_positive_control_light.jsonl`.
+- NQA-02B root cause established from report/crop: the overflow badge was inside the 180 pt horizontal ScrollView with four 40 pt tiles, so trailing text exceeded the viewport. Badge moved outside and now sizes for multi-digit values; thumbnail model/accounting, placeholders and aspect ratios stay intact.
+- NQA-07 source cause: Filter/New Keyword fields were not connected to drawer focus state, allowing the AppKit first responder/ring to persist when the parent requested drawer focus. Shared focus binding now moves focus into the drawer; background controls are disabled, removed from pointer hit testing and hidden from AX; dismissal returns focus to the drawer access button where applicable. Native containment and compositing are not claimed as passed.
+- Accessibility: duplicate density name removed, New Keyword labeled, gear image labeled for Tag workspace settings, and workspace Buttons retain native role with their labels and selected state.
+- Fresh host Debug and Release builds passed. Unit inventory reconciled: 163 enabled identifiers = 151 unit + 12 UI. All 151 unit functions / 21 suites / 256 expanded cases passed with zero failures/skips/not-run. UI tests were not selected. Release binary QA exclusion audit had zero targeted symbols and strings.
+- Verified Debug app and complete hashes, regression evidence, limitations and native checklist: `QA/Phase02/Phase02G1R4/PHASE_02G1R4_IMPLEMENTATION_REPORT.md`.
+- No normal application interaction, install, Photos operation, normal preference mutation, UI test, version/build change, stage, commit or push.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — hand the exact verified Debug app to independent native QA and complete the report’s remaining checklist. Do not accept 02G.1 or start 02G.2/02G.3.
+
+---
+
+## Latest relay — Phase 02G.1R1-V verification recovery (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — no trustworthy full-unit result and no sufficient isolated native Tag QA harness.
+- Phase 02G.1R1 remains on HOLD. No Phase 02G.2 work is authorized.
+- Repository rechecked: `main`, HEAD `b56336789caded50052bfc8aa3578505d4df8efd` (expected); index was clean at start. Existing dirty worktree and QA/design artifacts were preserved.
+- Active scheme/test plan: `Photo Tagger` / `Photo Tagger`. Test inventory: 145 enabled identifiers, all `PhotoTaggerTests`, none disabled; expanded case count is unresolved. Focused corrective run remains 14/14 pass. No full-suite pass or failure is claimed.
+- Controlled command used: unit target only, `-parallel-testing-enabled NO`, unique `/private/tmp` result bundle and complete log. Xcode stopped before test scheduling because sandbox access to configured DerivedData was denied (`Operation not permitted`). Log: `/private/tmp/PhotoTagger-02G1R1V-20261228T133443Z.log`; bundle: `/private/tmp/PhotoTagger-02G1R1V-20261228T133443Z.xcresult`.
+- One Xcode integration `RunAllTests` action then did not return after four minutes. It launched an app host with `-uiTesting YES`; no XCTest process, test completion payload, or result path was available. The tool wait was stopped without terminating an app or unrelated process. UI tests were not selected/resumed.
+- Existing isolated mode prevents real Photos and AppleScript access and uses temporary settings, but it cannot synthesize Tag selection states or report attempted keyword activations. A minimal QA-only fixture plus fail-closed write-attempt recorder is proposed for architectural approval; no source implementation was authorized or made.
+- Existing Debug app path, identity/hash, test findings, proposed infrastructure, and complete native checklist are in `QA/Phase02/Phase02G1R1V/VERIFICATION_RECOVERY_REPORT.md`. No fresh build is certified; no app installation or real Photos operation occurred.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — host-authorized full unit verification and approval of isolated QA-only fixtures/write interception are needed before independent Claude native QA.
+- No production source change, version/build change, real Photos write, album, library switch, Undo manipulation, screenshot share/deletion, UI test run, Git stage, commit, or push.
+
+---
+
+## Latest relay — Phase 02G.1R1 corrective implementation (2026-12-28)
+
+### Checkpoint state
+
+- Run ID: `20261228-PHASE02G1R1-CORRECTIVE`
+- Owner: codex
+- Status: `BLOCKED_HUMAN` — full unit-suite completion and independent native QA remain pending.
+- Authorization: 02G.1R1 corrections only. No 02G.2 or later work.
+- Initial state: `main` at expected HEAD `b56336789caded50052bfc8aa3578505d4df8efd`. Existing dirty and untracked work preserved.
+
+### Corrected findings
+
+- D4 elevated to BLOCKER: scrim consumes outside click, background hit testing and accessibility are disabled while drawer is open.
+- D1 responsive wrapped header keeps search, New Keyword, Refresh, Undo, density and settings accessible.
+- D8 independently tracked: constrained selection heading and bounded aspect-preserving thumbnail strip.
+- D2 stable named drag coordinates and start-width plus signed displacement. D5 active drag clamps to real feasible width.
+- D3 close/Escape/outside dismissal, focus management and scrollable drawers. D6 dedicated pane-access row. D9 divider labels/values, keyboard and accessibility adjustment, focus.
+- D7 168 pt preview-height reset remains approved.
+
+### Verification and safety
+
+- App build PASS, 0 errors. Focused Tag workspace tests PASS, 14/14. Full unit suite was started but the Xcode tool did not return a completion payload; no full-suite pass claimed. UI automation remains suspended.
+- Native interaction and visual QA remains pending, including all specified widths, Light/Dark, resize sequence, selected-photo zero/single/multiple/unavailable states, accessibility, and mock-only drawer event isolation.
+- Incident recorded: drawer click-through removed a real Photos keyword; reportedly reapplied; Recent ordering changed; two Undo operations introduced. No more real Photos writes and no Undo-history manipulation. Screenshots remain private/local.
+- No production install, real Photos writes, album changes, screenshot deletion, version/build change, stage, commit, push, or later checkpoint work.
+- Full report: `QA/Phase02/Phase02G1R1/IMPLEMENTATION_REPORT.md`.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — complete the full unit suite and independent native isolated QA before accepting 02G.1R1.
+
+---
+
+## Latest relay — Phase 02G.1 workspace foundation (2026-12-28)
+
+### Checkpoint result
+
+- Run ID: `20261228-PHASE02G1-WORKSPACE-FOUNDATION`
+- Owner: codex
+- Status: `BLOCKED_HUMAN` — implementation is complete; native visual/manual review remains required.
+- Authorization: Phase 02G.1 only. No later checkpoint is authorized.
+- Initial repository state: branch `main`; accepted Phase 01 HEAD `b56336789caded50052bfc8aa3578505d4df8efd`; pre-existing modified docs and untracked design/QA artifacts were preserved. No stage or commit.
+- Architecture: Tag-only SwiftUI three-pane container around the existing `KeywordPanelView`, using a pure responsive resolver and separate Tag-specific `@AppStorage` values. This keeps automatic collapse independent from saved preferences and leaves the shared shell/workspaces outside Tag untouched.
+
+### Implemented
+
+- Category Rail, central existing Keyword Workspace, and Selection Inspector.
+- Independently resizable rail and inspector with width clamps of 168–300 pt and 240–380 pt.
+- Manual visibility controls in the native View menu and temporary drawer access to collapsed panes. Drawers share a single state, so only one opens at a time.
+- Responsive feasibility uses measured Tag content width and saved widths with the 360 pt center minimum and 1 pt divider accounting. At 600–700 pt both panes use drawers; above that, the rail collapses first when both panes do not fit, and the inspector also collapses when it cannot fit independently.
+- Reset restores rail 210/open, inspector 288/open, Medium density, and preview height 168. It does not touch keyword/search/selection/history/library/appearance state.
+- Saved defaults and bounds: rail 210 (168–300), inspector 288 (240–380), density Medium, preview 168 (110–240).
+
+### Verification
+
+- Xcode build: PASS.
+- `PhotoTaggerTests`: 227 passed, 0 failed. This includes 41 layout/persistence cases over all requested widths with default and customized pane widths, manual visibility, and the 1280 → 809 → 600 → 1280 restoration model.
+- Automated UI tests were not run. No Photos writes were made.
+- Native visual/manual verification is pending: actual divider dragging and saved width behavior, native menu interaction, temporary drawer placement/access/mutual exclusion, persistence after relaunch, reset preservation, Light/Dark appearances, 600–1440 pt app resize lifecycle, and Phase 01 shared-shell regression.
+- No screenshot or QA artifact was generated. No personal Photos content was captured.
+
+### Changed files in this checkpoint
+
+- `PhotoTaggerApp/TagWorkspaceLayout.swift`
+- `PhotoTaggerApp/TagWorkspaceView.swift`
+- `PhotoTaggerApp/ContentViews.swift`
+- `PhotoTaggerApp/PhotoTaggerApp.swift`
+- `PhotoTaggerTests/TagWorkspaceLayoutTests.swift`
+- `MD/PHASE_02_PRODUCT_DECISION_REGISTER.md`
+- `MD/CURRENT_STATUS.md`
+- `MD/IMPLEMENTATION_ROADMAP.md`
+- `handoff.md`
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — please perform native Xcode-hosted visual/manual review before accepting 02G.1. This is required because the authorized checkpoint's native resize, drawer, appearance, relaunch, and shared-shell behavior cannot be independently established by pure layout unit tests.
+- AD-02-01 through AD-02-05 are recorded in the existing product decision register. AD-02-01 and AD-02-04 remain future work; no selection plumbing or Undo/write architecture was changed.
+- No commit, push, install over production, production Photos write, suspended UI test, build identifier change, or 02G.2+ work was performed.
+
+---
+
+## Latest relay — Phase 02G.0 engineering preflight (2026-12-28)
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN`.
+- Phase 02G.0 documentation-only preflight is complete and ready for architectural review. Production source implementation is not authorized.
+- The refined package in `Design/Phase02/Refined/` is the controlling Tag-only scope; earlier all-workspace planning is superseded for Phase 02.
+- Architectural review is required for per-asset Photos write outcomes/reconciliation (P02-I01), plus the selection validity and Undo failure policies recorded in `MD/PHASE_02G_0_ENGINEERING_PREFLIGHT.md`.
+- No build, test, installation, Photos metadata write, stage, or commit was performed. Existing dirty and untracked work was preserved.
+
+---
+
+## Latest relay — Phase 02 planning authorization (2026-12-28)
+
+### Approved decisions
+
+Andy approved: (1) reconcile the historical Phase 01 acceptance documentation; (2) include full workspace customization in Phase 02; and (3) design for future Intelligence integration without implementing new Intelligence functionality in Phase 02.
+
+This authorizes documentation and design planning only. Phase 02 source implementation is not authorized and has not started. Plan across all Photo Tagger workspaces, include the deferred D6 Tag toolbar overflow correction, preserve existing behavior and safeguards, and document how the workspace model can accommodate future Intelligence integration. Do not add or change Intelligence functionality.
+
+### Human Receipt
+
+- Status: `READY_TO_COMMIT`.
+- Phase 01 acceptance reconciliation and Phase 02 documentation/design planning are authorized; no Phase 02 source implementation is authorized.
+- No commit, push, production Photos write, automated UI test, or installation was performed.
+
+---
+
 ## Latest relay — Phase 01 final acceptance and local checkpoint (2026-12-28)
 
 ### Status
@@ -146,3 +339,61 @@ Correct only the confirmed D4 and R1 menu hierarchy regressions. Preserve accept
 ## Final acceptance reconciliation (2026-12-28)
 
 See `QA/PHASE_01_FINAL_ACCEPTANCE.md` for the single current verdict. Andy accepted D8 6/6, read-only Photos 7/7, D4/D5 PASS, D1 8/8, D2 9/9, and persistence 7/7. The initially reported Light-to-System failure was an accidental selection and has been explicitly corrected; prior failure reports are historical. VoiceOver is explicitly waived, not passed. The compile-only build had 0 errors and explicit `PhotoTaggerTests` had 186/186 pass. The interrupted unrestricted test run is not a pass. D6 is deferred to Phase 02 based on unchanged Tag layout; D7 is deferred to Phase 03 with possible Phase 01 intrinsic-width contribution unresolved. Current corrected-build screenshots are missing; the existing 55 captures are historical. Relay remains `BLOCKED_HUMAN` pending the screenshot-backed visual audit. No commit, push, install, or Phase 02 work.
+## Latest relay — Phase 02G.1R1-QA isolated infrastructure (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — isolated QA infrastructure and focused tests are complete, but full unit completion, Release build, and independent native QA remain outstanding.
+- Repository remains `main` at expected HEAD `b56336789caded50052bfc8aa3578505d4df8efd`; the final Git index is empty. Existing worktree changes were preserved. Version/build remain 4/1.
+- Debug build passed; focused `NativeQATests` passed 9/9. The full unit-only run used verified writable `$TMPDIR` DerivedData and stopped before test scheduling due sandbox Swift macro plugin failures. Current inventory is 154 enabled unit identifiers; expanded cases unknown. Release build encountered the same sandbox failure.
+- Debug QA launches only with `-nativeTagQA`; it uses synthetic fixtures, a separate preferences suite and transient state, no live Photos/AppleScript route, and an inspectable JSONL attempted-write recorder. Exact procedure and evidence: `QA/Phase02/Phase02G1R1QA/ISOLATED_QA_INFRASTRUCTURE_REPORT.md`.
+- Do not accept the checkpoint. After host full-unit and Release gates pass, provide the synthetic Debug app to Claude for independent native QA. No UI automation, production installation, stage, commit, push, or Phase 02G.2 work.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — complete the host verification in the report, then conduct independent native QA against its checklist. No acceptance is granted here.
+- Details, app identity, fixtures, recorder, preference reset, isolation, limitations, and exact host commands are in the linked QA infrastructure report.
+
+## Latest relay — Phase 02G.1R2 Release conditional compilation correction (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — the compiler defect's minimal source correction is made, but sandbox Swift macro plugin failures blocked both fresh builds before they could validate it. Phase 02G.1R1 remains on HOLD.
+- V-001: moved `var recorder: NativeQAWriteRecorder?` inside `#if DEBUG` in `PhotoTaggerApp/TaggerModel.swift`. No other source change. Host Debug/Release builds and tests are required to close it.
+- V-002: reconciled. The active scheme/test discovery has 154 enabled identifiers: 142 unit identifiers and 12 UI identifiers. The Claude host run selected `PhotoTaggerTests` only and passed its 142 functions / 241 expanded cases (15 parameterized functions, 114 parameterized executions), with zero failures/skips. UI tests were not run, as required. No stale/duplicate test identifier or missing unit test was found.
+- Release QA source audit: QA types, launch parser, synthetic fixture/control UI, isolated QA preference selection, and model QA routing are conditionally compiled for Debug. A Release binary is not available because the build was blocked, so binary exclusion is not certified yet. The prior string-only `-nativeTagQA` check is not used as proof.
+- No UI tests, app launch, real Photos operations, install, security setting changes, version/build change, staging, commit, push, or Phase 02G.2 work occurred.
+- Report: `QA/Phase02/Phase02G1R2/PHASE_02G1R2_CORRECTION_VERIFICATION_REPORT.md` contains exact host commands and evidence requirements.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — run the report's host Debug/Release builds, focused NativeQATests, and complete unit-only verification, then establish Release QA exclusion from the successful binary. Preserve the index as empty. No architectural acceptance or 02G.2 work is authorized.
+
+
+## Latest relay — Phase 02G.1R2 Final Host Verification (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — all host gates passed, but independent native interactive QA is still required before any acceptance.
+- Debug and Release host builds succeeded (exit 0, no errors). V-001 is closed at compile level. Full PhotoTaggerTests: 142 functions / 21 suites / 241 expanded cases, 0 failed, 0 skipped. Release binary has no NativeQA launch, fixture, recorder, or control symbols.
+- Verified Debug app and hashes: see `QA/Phase02/Phase02G1R2HostVerification/HOST_VERIFICATION_REPORT.md`.
+- No acceptance granted; Phase 02G.2 unauthorized.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — assign independent native QA against the verified Debug app named in the report. Preserve the empty index.
+
+## Latest relay — Phase 02G.1R3 native layout corrections (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — corrections and QA tooling are implemented and host-verified (Debug/Release build, 149 unit functions / 254 expanded cases pass), but visual/native behavior needs independent native QA. D4 drawer click-through remains a BLOCKER.
+- NQA-01: segmented picker's label gave 224 pt ideal height → `.labelsHidden()`. NQA-02: unavailable thumbnails dropped → slot-based strip with placeholders + `SelectionThumbnailAccounting`. NQA-03: inspector content centred → leading `maxWidth: .infinity` frame. NQA-04: divider focus released after pointer drag (unverified). NQA-05: label removed; accessible name explicit.
+- Debug QA: Window ▸ Show Isolated QA Controls (⌃⌥⌘Q); width presets/readouts in the QA window.
+- Report: `QA/Phase02/Phase02G1R3/PHASE_02G1R3_IMPLEMENTATION_REPORT.md`.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — assign independent native QA to the Debug app named in the report. No acceptance; 02G.2 unauthorized; index empty.
+
+## Latest relay — Phase 02G.1R5 Independent Host Verification (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — host gates pass; independent native regression of NQA-10 (overflow badge) is required.
+- V-004 resolved: 159 was the MCP summary row count (152 + 7 rows from one parameterized test); xcresult expanded count is 261 (R4 256 + 5 new). Full unit: 152 functions / 21 suites / 261 cases pass. Debug/Release builds pass; Release excludes native QA; V-003 deferred.
+- Report and verified Debug app identity/hashes/launch command: `QA/Phase02/Phase02G1R5HostVerification/PHASE_02G1R5_HOST_VERIFICATION_REPORT.md`. No acceptance; 02G.2/02G.3 unauthorized.
+
+### Human Receipt
+
+- Status: `BLOCKED_HUMAN` — assign native QA to the verified Debug app. Index empty.

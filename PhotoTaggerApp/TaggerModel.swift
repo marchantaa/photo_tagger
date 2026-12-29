@@ -31,7 +31,9 @@ struct LibrarySnapshot: Sendable {
 final class TaggerModel: ObservableObject {
     @Published private(set) var items: [SelectedItem] = []
     @Published private(set) var selCounts: [String: Int] = [:]
-    @Published private(set) var thumbs: [NSImage] = []
+    /// One slot per selected item (in selection order, first 8). A nil slot is an unavailable
+    /// thumbnail; keeping it preserves the selection accounting instead of silently dropping it.
+    @Published private(set) var thumbSlots: [NSImage?] = []
     @Published private(set) var library: LibrarySnapshot?
     @Published private(set) var recent: [String]
     @Published private(set) var extraKeywords: [String]
@@ -61,30 +63,120 @@ final class TaggerModel: ObservableObject {
     /// in-memory fakes, so nothing launches Photos, runs AppleScript or reads the real library.
     let uiTest: UITestLaunch?
 
-    /// `scripting` is the album-writing seam; tests pass a recorder so nothing reaches Photos.
-    /// With no `scripting`, the live osascript seam is used, or a fake under `-uiTesting`.
-    init(scripting: (any PhotosScripting)? = nil, launch: UITestLaunch = .current) {
+    /// Explicit native QA is an extension of the existing fake-service path. Its own defaults
+    /// suite and recorder are required; any setup error leaves the model isolated and inert.
+    #if DEBUG
+    private let nativeQALaunch: NativeQALaunch?
+    private var nativeQARecorder: NativeQAWriteRecorder?
+    @Published private(set) var nativeQAFixture: NativeQAFixtureKind = .sixMixed
+    @Published private(set) var nativeQAError: String?
+    var nativeQAReady: Bool { nativeQALaunch?.isEnabled == true && nativeQAError == nil && nativeQARecorder != nil }
+    var nativeQARecorderPath: String { nativeQARecorder?.fileURL.path ?? "unavailable" }
+    #endif
+
+    private var isIsolated: Bool {
+        if uiTest != nil { return true }
+        #if DEBUG
+        return nativeQALaunch?.isEnabled == true
+        #else
+        return false
+        #endif
+    }
+
+    init(
+        scripting: (any PhotosScripting)? = nil,
+        launch: UITestLaunch = .current,
+        nativeQAArguments: [String]? = nil,
+        nativeQARecorderFileURL: URL? = nil,
+        nativeQADefaultsSuite: String? = nil
+    ) {
         let testing = launch.isEnabled ? launch : nil
-        let store: UserDefaults
-        if testing != nil, let suite = UserDefaults(suiteName: UITestLaunch.defaultsSuite) {
-            suite.removePersistentDomain(forName: UITestLaunch.defaultsSuite)
-            store = suite
-        } else {
-            store = .standard
+        #if DEBUG
+        let requestedNativeQA = NativeQALaunch(arguments: nativeQAArguments ?? ProcessInfo.processInfo.arguments)
+        let qa = requestedNativeQA.isEnabled ? requestedNativeQA : nil
+        nativeQALaunch = qa
+        #endif
+
+        var initializationError: String?
+        #if DEBUG
+        var recorder: NativeQAWriteRecorder?
+        #endif
+        var store: UserDefaults = .standard
+        if testing != nil {
+            if let suite = UserDefaults(suiteName: UITestLaunch.defaultsSuite) {
+                suite.removePersistentDomain(forName: UITestLaunch.defaultsSuite)
+                store = suite
+            } else {
+                store = UserDefaults()
+                initializationError = "The UI test preferences suite could not be opened."
+            }
         }
+        #if DEBUG
+        if qa != nil {
+            if let suite = UserDefaults(suiteName: nativeQADefaultsSuite ?? NativeQALaunch.defaultsSuite) {
+                store = suite
+            } else {
+                store = UserDefaults()
+                initializationError = "The dedicated QA preferences suite could not be opened."
+            }
+            do {
+                recorder = try nativeQARecorderFileURL.map(NativeQAWriteRecorder.init(fileURL:))
+                    ?? NativeQAWriteRecorder()
+            } catch {
+                initializationError = "The isolated write recorder could not be initialized: \(error.localizedDescription)"
+            }
+        }
+        #endif
+
         uiTest = testing
         defaults = store
         recent = store.stringArray(forKey: "recent") ?? []
         extraKeywords = store.stringArray(forKey: "extraKeywords") ?? []
-        libraryPath = testing?.libraryPath ?? store.string(forKey: "libraryPath") ?? defaultLibraryPath
-        isPhotosRunning = testing?.photosRunning
-            ?? !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+        var selectedLibraryPath = testing?.libraryPath ?? store.string(forKey: "libraryPath") ?? defaultLibraryPath
+        var photosRunning = testing?.photosRunning ?? false
+        #if DEBUG
+        nativeQARecorder = recorder
+        nativeQAError = initializationError
+        if qa != nil {
+            selectedLibraryPath = "/synthetic/PhotoTagger-NativeQA.photoslibrary"
+            photosRunning = true
+        } else if testing == nil {
+            photosRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+        }
+        #else
+        if testing == nil {
+            photosRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
+        }
+        #endif
+        libraryPath = selectedLibraryPath
+        isPhotosRunning = photosRunning
         let fallback: any PhotosScripting
+        #if DEBUG
+        if testing != nil || qa != nil { fallback = UITestPhotosScripting() } else { fallback = LivePhotosScripting() }
+        #else
         if testing != nil { fallback = UITestPhotosScripting() } else { fallback = LivePhotosScripting() }
+        #endif
         albums = AlbumBuilder(scripting: scripting ?? fallback)
+
+        #if DEBUG
+        if let qa {
+            guard initializationError == nil else {
+                status = "QA initialization error: \(initializationError!)"
+                return
+            }
+            nativeQAFixture = qa.fixture
+            recent = ["People - Synthetic Portrait"]
+            setItems(qa.fixture.selectedItems)
+            library = qa.fixture.librarySnapshot
+            hasAttemptedLibraryRead = true
+        }
+        #endif
     }
 
     var allKeywords: [String] {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true && !nativeQAReady { return [] }
+        #endif
         let base = library.map { Array($0.counts.keys) } ?? fallbackKeywords
         return Array(Set(base + extraKeywords))
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -138,6 +230,9 @@ final class TaggerModel: ObservableObject {
 
     private var photosRunning: Bool {
         if let uiTest { return uiTest.photosRunning || uiTestLaunchedPhotos }
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true { return nativeQAReady }
+        #endif
         return !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
     }
 
@@ -147,10 +242,63 @@ final class TaggerModel: ObservableObject {
         var c: [String: Int] = [:]
         for it in new { for k in Set(it.keywords) { c[k, default: 0] += 1 } }
         selCounts = c
-        thumbs = new.prefix(8).compactMap { thumbnail(for: $0.id) }
+        refreshThumbnailSlots(for: new)
     }
 
+    private func refreshThumbnailSlots(for selection: [SelectedItem]) {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            thumbSlots = selection.prefix(8).enumerated().map { index, _ in
+                nativeQAFixture.availableThumbnailIndexes.contains(index) ? Self.syntheticThumbnail(index: index) : nil
+            }
+            return
+        }
+        #endif
+        thumbSlots = selection.prefix(8).map { thumbnail(for: $0.id) }
+    }
+
+    #if DEBUG
+    private static func syntheticThumbnail(index: Int) -> NSImage {
+        let image = NSImage(size: NSSize(width: 96, height: 72))
+        image.lockFocus()
+        let colors: [NSColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPurple, .systemTeal, .systemPink]
+        colors[index % colors.count].setFill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: 96, height: 72), xRadius: 8, yRadius: 8).fill()
+        NSColor.white.withAlphaComponent(0.75).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 31, y: 20, width: 34, height: 34)).fill()
+        image.unlockFocus()
+        return image
+    }
+
+    func selectNativeQAFixture(_ fixture: NativeQAFixtureKind) {
+        guard nativeQAReady else { return }
+        nativeQAFixture = fixture
+        setItems(fixture.selectedItems)
+        // Fixtures can share identical items but differ in thumbnail availability.
+        refreshThumbnailSlots(for: fixture.selectedItems)
+        library = fixture.librarySnapshot
+        hasAttemptedLibraryRead = true
+        status = "Synthetic fixture: \(fixture.title)"
+    }
+
+    func resetNativeQARecorder() {
+        guard nativeQAReady else { return }
+        do { try nativeQARecorder?.reset() }
+        catch { nativeQAError = "The isolated write recorder could not be reset: \(error.localizedDescription)" }
+    }
+    #endif
+
     private func fetchSelection() async {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            guard nativeQAReady else {
+                setItems([])
+                status = "QA initialization error: \(nativeQAError ?? "unknown isolated QA failure")"
+                return
+            }
+            return
+        }
+        #endif
         let running = photosRunning
         if running != isPhotosRunning { isPhotosRunning = running }
         guard running else {
@@ -217,6 +365,30 @@ final class TaggerModel: ObservableObject {
         }
         guard !updates.isEmpty else { return }
 
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            guard nativeQAReady else {
+                status = "QA initialization error: \(nativeQAError ?? "unknown isolated QA failure")"
+                return
+            }
+            do {
+                try nativeQARecorder?.record(
+                    operation: allHave ? "remove" : "add",
+                    assetIDs: updates.map(\.0),
+                    keyword: kw,
+                    outcome: nativeQALaunch?.outcome ?? .rejected
+                )
+            } catch {
+                nativeQAError = "The attempted keyword operation could not be recorded: \(error.localizedDescription)"
+                status = "QA initialization error: \(nativeQAError!)"
+                return
+            }
+            if nativeQALaunch?.outcome == .rejected {
+                status = "Synthetic keyword operation rejected."
+                return
+            }
+        }
+        #endif
         if await apply(updates) {
             let verb = allHave ? "Removed" : "Added"
             pushUndo(UndoStep(label: "\(verb) “\(kw)” on \(updates.count)", previous: previous))
@@ -259,6 +431,12 @@ final class TaggerModel: ObservableObject {
             status = "UI testing: Photos isn't changed."
             return Dictionary(uniqueKeysWithValues: changes.map { ($0.assetID, .failed("UI testing: Photos isn't changed.")) })
         }
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            status = "Isolated QA: Review Center writes are disabled."
+            return Dictionary(uniqueKeysWithValues: changes.map { ($0.assetID, .failed(status)) })
+        }
+        #endif
 
         while busy { try? await Task.sleep(for: .milliseconds(50)) }
         busy = true
@@ -294,6 +472,14 @@ final class TaggerModel: ObservableObject {
             status = "UI testing: Photos isn't changed."
             return false
         }
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            guard nativeQAReady else { return false }
+            let updated = updates.map { SelectedItem(id: $0.0, keywords: $0.1) }
+            setItems(updated)
+            return true
+        }
+        #endif
         var src = "tell application \"Photos\"\n"
         for (id, kws) in updates {
             let list = kws.map(PhotosAutomation.asQuote).joined(separator: ", ")
@@ -341,7 +527,20 @@ final class TaggerModel: ObservableObject {
         if let uiTest {
             read = uiTest.librarySnapshot()
         } else {
+            #if DEBUG
+            if nativeQALaunch?.isEnabled == true {
+                guard nativeQAReady else {
+                    libraryReadError = nativeQAError ?? "QA initialization failed"
+                    hasAttemptedLibraryRead = true
+                    return
+                }
+                read = (nativeQAFixture.librarySnapshot, "")
+            } else {
+                read = await Task.detached { PhotosLibraryReader.readLibrary(path) }.value
+            }
+            #else
             read = await Task.detached { PhotosLibraryReader.readLibrary(path) }.value
+            #endif
         }
         let (snap, err) = read
         if let snap {
@@ -371,8 +570,8 @@ final class TaggerModel: ObservableObject {
 
     func chooseLibrary() {
         // UI tests must not open a modal panel or point the app at a real library.
-        guard uiTest == nil else {
-            status = "UI testing: choosing a library is disabled."
+        guard !isIsolated else {
+            status = "Isolated QA: choosing a library is disabled."
             return
         }
         let panel = NSOpenPanel()
@@ -391,6 +590,12 @@ final class TaggerModel: ObservableObject {
     // MARK: Work queues
 
     func buildQueue(for kw: String) async {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            status = "Isolated QA: Photos album operations are disabled."
+            return
+        }
+        #endif
         let path = libraryPath
         status = "Building work queue for “\(kw)”…"
         let uuids: [String]
@@ -421,6 +626,12 @@ final class TaggerModel: ObservableObject {
     /// album was built and opened so callers can switch straight to Tag mode.
     @discardableResult
     func openFilterWorkQueue(named rawName: String, filter: FilterExpression) async -> Bool {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            status = "Isolated QA: Photos album operations are disabled."
+            return false
+        }
+        #endif
         let baseName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseName.isEmpty, !isCreatingAlbum else { return false }
         let name = Self.workQueueAlbumName(for: baseName)
@@ -483,13 +694,22 @@ final class TaggerModel: ObservableObject {
     /// Whether an album with this name already exists, for the confirmation sheet's replace
     /// warning. Read-only. `nil` means Photos couldn't be asked.
     func albumExists(_ name: String) async -> Bool? {
-        await albums.albumExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true { return nil }
+        #endif
+        return await albums.albumExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// Creates (or replaces) a Photos album holding every photo that matches `filter`.
     /// Call only after the user confirms. Matches are re-read from the library now, and any
     /// difference from `previewedCount` or any item Photos refused is reported in `status`.
     func createAlbum(named rawName: String, filter: FilterExpression, previewedCount: Int) async {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            status = "Isolated QA: Photos album operations are disabled."
+            return
+        }
+        #endif
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !isCreatingAlbum else { return }
         isCreatingAlbum = true
@@ -547,6 +767,14 @@ final class TaggerModel: ObservableObject {
 
     /// Read-only preview of `filter` against the current library (an in-memory one under `-uiTesting`).
     func previewFilter(_ filter: FilterExpression) async -> FilterPreviewResult {
+        #if DEBUG
+        if nativeQALaunch?.isEnabled == true {
+            let matchCount = nativeQAFixture.selectedItems.filter { filter.matches(Set($0.keywords)) }.count
+            let preview = FilterPreview(matchCount: matchCount, totalCount: nativeQAFixture.selectedItems.count,
+                                        sampleIDs: nativeQAFixture.selectedItems.filter { filter.matches(Set($0.keywords)) }.map(\.id))
+            return .success(preview)
+        }
+        #endif
         if let uiTest { return uiTest.preview(filter) }
         let path = libraryPath
         return await Task.detached(priority: .userInitiated) {
@@ -558,7 +786,7 @@ final class TaggerModel: ObservableObject {
 
     /// Thumbnail for a selection item id or a bare asset UUID, from the current library.
     func thumbnail(for id: String) -> NSImage? {
-        guard uiTest == nil else { return nil }
+        guard !isIsolated else { return nil }
         return thumbnailLoader.thumbnail(for: id, libraryPath: libraryPath)
     }
 

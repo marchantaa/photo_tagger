@@ -1,0 +1,2 @@
+{"simulatedOutcome":"accepted","phase":"attempted","keyword":"Unapplied Synthetic Keyword","timestamp":"2026-12-29T05:05:50Z","assetIDs":["SYNTHETIC-ASSET-1","SYNTHETIC-ASSET-2","SYNTHETIC-ASSET-3","SYNTHETIC-ASSET-4","SYNTHETIC-ASSET-5","SYNTHETIC-ASSET-6"],"sequence":1,"operation":"add"}
+{"simulatedOutcome":"accepted","phase":"accepted","keyword":"Unapplied Synthetic Keyword","timestamp":"2026-12-29T05:05:50Z","assetIDs":["SYNTHETIC-ASSET-1","SYNTHETIC-ASSET-2","SYNTHETIC-ASSET-3","SYNTHETIC-ASSET-4","SYNTHETIC-ASSET-5","SYNTHETIC-ASSET-6"],"sequence":2,"operation":"add"}

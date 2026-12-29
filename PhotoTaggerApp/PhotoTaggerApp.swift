@@ -41,7 +41,17 @@ struct PhotoTaggerApp: App {
             let override = AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
             store = AppAppearanceStore(defaults: defaults, initialPreference: override)
         } else {
+            #if DEBUG
+            if NativeQALaunch.current.isEnabled {
+                let defaults = UserDefaults(suiteName: NativeQALaunch.defaultsSuite) ?? UserDefaults()
+                let override = AppAppearancePreference.uiTestOverride(arguments: ProcessInfo.processInfo.arguments)
+                store = AppAppearanceStore(defaults: defaults, initialPreference: override)
+            } else {
+                store = AppAppearanceStore()
+            }
+            #else
             store = AppAppearanceStore()
+            #endif
         }
 
         _appearanceStore = StateObject(wrappedValue: store)
@@ -53,6 +63,10 @@ struct PhotoTaggerApp: App {
             .commands {
                 SectionCommands()
                 AppAppearanceCommands(store: appearanceStore)
+                TagWorkspaceCommands()
+                #if DEBUG
+                NativeQACommands()
+                #endif
             }
     }
 }
@@ -70,6 +84,39 @@ final class AppearanceHostingView: NSHostingView<AnyView> {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
+    #if DEBUG
+    private var nativeQAWindow: NSWindow?
+    private var nativeQAObserver: NSObjectProtocol?
+
+    /// Creates the single QA utility window on first use, then only reopens and fronts it.
+    private func showNativeQAControls() {
+        guard NativeQALaunch.current.isEnabled else { return }
+        let controls: NSWindow
+        if let existing = nativeQAWindow {
+            controls = existing
+        } else {
+            controls = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 380, height: 640),
+                styleMask: [.titled, .closable, .resizable, .utilityWindow],
+                backing: .buffered,
+                defer: false
+            )
+            controls.title = "Isolated QA Controls"
+            controls.isReleasedWhenClosed = false
+            controls.level = .floating
+            controls.hidesOnDeactivate = false
+            controls.contentView = NSHostingView(rootView: NativeQAControlsView(model: model))
+            // No frame autosave: it would write to the normal preferences domain.
+            if let main = window {
+                controls.setFrameTopLeftPoint(NSPoint(x: main.frame.maxX - 24, y: main.frame.maxY - 64))
+            } else {
+                controls.center()
+            }
+            nativeQAWindow = controls
+        }
+        controls.makeKeyAndOrderFront(nil)
+    }
+    #endif
     private let model = TaggerModel()
     private let lifecycleLogger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "PhotoTagger",
@@ -102,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             backing: .buffered, defer: false)
         p.title = "Photo Tagger"
         p.delegate = self
-        let keepOnTop = UserDefaults.standard.object(forKey: Self.keepOnTopKey) as? Bool ?? true
+        let keepOnTop = AppIsolationMode.preferences.object(forKey: Self.keepOnTopKey) as? Bool ?? true
         p.level = keepOnTop ? .floating : .normal
         p.hidesOnDeactivate = false
         p.collectionBehavior = [.fullScreenAuxiliary]
@@ -130,10 +177,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             to: hostingView.effectiveAppearance,
             source: "AppDelegate.applicationDidFinishLaunching"
         )
-        if !p.setFrameUsingName("PhotoTaggerPanel") { p.center() }
-        p.setFrameAutosaveName("PhotoTaggerPanel")
+        #if DEBUG
+        let frameName = NativeQALaunch.current.isEnabled ? "PhotoTaggerPanel.NativeQA" : "PhotoTaggerPanel"
+        #else
+        let frameName = "PhotoTaggerPanel"
+        #endif
+        if !p.setFrameUsingName(frameName) { p.center() }
+        p.setFrameAutosaveName(frameName)
+        #if DEBUG
+        if NativeQALaunch.current.isEnabled {
+            p.title = "Photo Tagger · ISOLATED NATIVE QA"
+        }
+        #endif
         window = p
         p.makeKeyAndOrderFront(nil)
+        #if DEBUG
+        if NativeQALaunch.current.isEnabled {
+            NativeQALayoutProbe.shared.mainWindow = p
+            nativeQAObserver = NotificationCenter.default.addObserver(
+                forName: .nativeQAShowControls, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.showNativeQAControls() }
+            }
+            showNativeQAControls()
+        }
+        #endif
         logLifecycle("did finish launching")
     }
 

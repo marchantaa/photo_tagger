@@ -10,6 +10,8 @@ struct KeywordPanelView: View {
     @EnvironmentObject var model: TaggerModel
     @Binding var filter: String
     @Binding var newKeyword: String
+    @Binding var category: String?
+    @FocusState.Binding var focusedElement: TagWorkspaceFocus?
     @AppStorage("buttonSize") private var sizeRaw = ButtonSize.medium.rawValue
     @AppStorage(AppDelegate.keepOnTopKey) private var keepOnTop = true
 
@@ -18,11 +20,45 @@ struct KeywordPanelView: View {
 
     private var sections: [KeywordSection] {
         let all = model.allKeywords
-        let shown = filter.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(filter) }
+        let searched = filter.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(filter) }
+        let shown: [String]
+        if let category {
+            let categoryKeywords = buildSections(all).first { $0.title == category }?.keywords ?? []
+            shown = categoryKeywords.filter(searched.contains)
+        } else {
+            shown = searched
+        }
         var result: [KeywordSection] = []
-        let rec = model.recent.filter { shown.contains($0) }
+        let rec = category == nil ? model.recent.filter { shown.contains($0) } : []
         if !rec.isEmpty { result.append(KeywordSection(title: "Recent", keywords: rec)) }
         return result + buildSections(shown)
+    }
+
+    private var thumbnailAccounting: SelectionThumbnailAccounting {
+        SelectionThumbnailAccounting(
+            selectedCount: model.items.count,
+            slotAvailability: model.thumbSlots.map { $0 != nil }
+        )
+    }
+
+    @ViewBuilder
+    private func thumbnailTile(_ image: NSImage?) -> some View {
+        if let image {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40, height: 40)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .accessibilityLabel("Selected photo thumbnail")
+        } else {
+            Image(systemName: "photo")
+                .foregroundStyle(.secondary)
+                .frame(width: 40, height: 40)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .accessibilityLabel("Selected photo, thumbnail unavailable")
+        }
     }
 
     var body: some View {
@@ -83,86 +119,113 @@ struct KeywordPanelView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Text(model.items.isEmpty ? "No photos selected" : "\(model.items.count) selected")
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("tagSelectionHeading")
+                Spacer(minLength: 4)
                 HStack(spacing: 4) {
-                    ForEach(Array(model.thumbs.enumerated()), id: \.offset) { _, img in
-                        Image(nsImage: img)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            // One tile per leading selected item; unavailable thumbnails keep their
+                            // place as a matte placeholder so the overflow count stays truthful.
+                            ForEach(0..<thumbnailAccounting.representedCount, id: \.self) { index in
+                                thumbnailTile(model.thumbSlots.indices.contains(index) ? model.thumbSlots[index] : nil)
+                            }
+                        }
                     }
-                    if model.items.count > model.thumbs.count && !model.thumbs.isEmpty {
-                        Text("+\(model.items.count - model.thumbs.count)")
-                            .font(.caption)
+                    .frame(maxWidth: 180, minHeight: 40, maxHeight: 40)
+                    .accessibilityIdentifier("tagSelectedPhotoThumbnails")
+
+                    if let badge = SelectionThumbnailAccounting.overflowBadgeText(for: thumbnailAccounting.overflowCount) {
+                        Text(badge)
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
+                            .accessibilityLabel("\(thumbnailAccounting.overflowCount) more selected photos")
                     }
                 }
-                .frame(height: 44)
+                // Keep the thumbnail viewport and badge at their measured content widths. The
+                // surrounding header may compress its title and spacer, but never the count.
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(minWidth: 220, alignment: .leading)
 
-            Spacer()
+            FlowLayout(spacing: 8) {
+                Button {
+                    Task { await model.forceRefresh() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .help("Re-read what's selected in Photos")
 
-            Button {
-                Task { await model.forceRefresh() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Button {
+                    Task { await model.undo() }
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(model.undoStack.isEmpty)
+                .help(model.undoStack.last.map { "Undo: \($0.label)" } ?? "Nothing to undo")
+
+                TextField("Filter…", text: $filter)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search keywords")
+                    .accessibilityIdentifier("tagKeywordSearchField")
+                    .frame(width: 140)
+                    .focused($focusedElement, equals: .filterField)
+
+                HStack(spacing: 6) {
+                    TextField("New keyword", text: $newKeyword)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("New keyword")
+                        .focused($focusedElement, equals: .newKeywordField)
+                        .frame(width: 125)
+                        .onSubmit(addNew)
+                    Button("Add", action: addNew)
+                        .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty || model.items.isEmpty)
+                }
+
+                Picker("Keyword density", selection: $sizeRaw) {
+                    ForEach(ButtonSize.allCases, id: \.rawValue) { size in
+                        Text(size.label).tag(size.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                // The visible label inflates the segmented control's ideal height (~224 pt),
+                // which FlowLayout then uses as the row height. Hiding it restores the intrinsic
+                // ~24 pt height; the Picker title remains available to accessibility.
+                .labelsHidden()
+                .frame(width: 90)
+                .help("Keyword density")
+
+                Menu {
+                    Toggle("Keep on top", isOn: Binding(
+                        get: { keepOnTop },
+                        set: { newValue in
+                            keepOnTop = newValue
+                            Task { @MainActor in
+                                await Task.yield()
+                                AppDelegate.applyKeepOnTop(newValue)
+                            }
+                        }))
+                    Divider()
+                    Button("Choose Library…") { model.chooseLibrary() }
+                    Button("Reload keywords from library") { Task { await model.refreshLibrary() } }
+                    Divider()
+                    Text(model.libraryPath)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .accessibilityLabel("Tag workspace settings")
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 36)
+                .help("Tag workspace settings")
+                .accessibilityLabel("Tag workspace settings")
             }
-            .help("Re-read what's selected in Photos")
-
-            Button {
-                Task { await model.undo() }
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-            }
-            .disabled(model.undoStack.isEmpty)
-            .help(model.undoStack.last.map { "Undo: \($0.label)" } ?? "Nothing to undo")
-
-            TextField("Filter…", text: $filter)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("tagKeywordSearchField")
-                .frame(width: 160)
-
-            TextField("New keyword", text: $newKeyword)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 160)
-                .onSubmit(addNew)
-            Button("Add", action: addNew)
-                .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty || model.items.isEmpty)
-
-            Picker("", selection: $sizeRaw) {
-                ForEach(ButtonSize.allCases, id: \.rawValue) { s in Text(s.label).tag(s.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 90)
-            .help("Button size")
-
-            Menu {
-                // Apply from the binding's setter: an `.onChange` inside a Menu may not run once the
-                // menu dismisses, which would save the preference without moving the panel.
-                Toggle("Keep on top", isOn: Binding(
-                    get: { keepOnTop },
-                    set: { newValue in
-                        keepOnTop = newValue
-                        Task { @MainActor in
-                            await Task.yield()    // let the menu finish closing first
-                            AppDelegate.applyKeepOnTop(newValue)
-                        }
-                    }))
-                Divider()
-                Button("Choose Library…") { model.chooseLibrary() }
-                Button("Reload keywords from library") { Task { await model.refreshLibrary() } }
-                Divider()
-                Text(model.libraryPath)
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .menuStyle(.borderlessButton)
-            .frame(width: 36)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
     }

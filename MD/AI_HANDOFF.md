@@ -1,4 +1,23 @@
+# AI Handoff
+
+## Latest relay — Phase 02G.1 accepted checkpoint (2026-12-28)
+
+- Status: `READY_TO_COMMIT` — **PHASE 02G.1 — ACCEPTED — PASS WITH DEFERRALS**, architectural acceptance attributed to ChatGPT.
+- The R5 host, responsive, thumbnail, and final targeted drawer safety evidence is reconciled in `../QA/Phase02/PHASE_02G1_ARCHITECTURAL_ACCEPTANCE.md`. NQA-10/NQA-02B close for the native single-digit `+2` case. D4 closes within pointer, tested keyboard, and read-only AX scope.
+- Deferrals: multi-digit overflow to 02G.3; NQA-09 overall frame restoration (low priority); V-003 Release UI-test routing investigation in 02G.5; direct AX activation (not performed) to 02H or when supported. Automated UI tests remain suspended. Prior clipping root cause is uncertain; no more correction unless regression recurs.
+- No release approval or Phase 02G.2/02G.3 implementation authorization. Do not commit without approval.
+
+### Human Receipt
+
+- Status: `READY_TO_COMMIT` — review staged checkpoint inventory and validation.
+
+---
+
 # AI Handoff — Phase 02 planning after Phase 01 acceptance
+
+## Historical Phase 02G.1 final acceptance reconciliation — superseded by accepted checkpoint above
+
+Current disposition: **PHASE 02G.1 — TARGETED VERIFICATION REQUIRED**. Read `../QA/Phase02/PHASE_02G1_FINAL_ACCEPTANCE_RECONCILIATION.md` for the complete evidence matrix and proposed checkpoint inventory. R5 host gates and single-digit `+2` native sequence pass within scope; NQA-10/NQA-02B are closed for that verified case. Multi-digit overflow is deferred to 02G.3 and is not natively passed. R3/R4 safety evidence remains accepted within scope, but R5 does not document repeating the targeted drawer checks or synthetic positive control; a focused isolated R5 verification remains. NQA-08 is human-reported PASS; NQA-09 is an approved low-severity deferral; direct AX activation is unverified; V-003 investigation is mandatory in 02G.5. No 02G.2/02G.3 implementation is authorized. Relay Human Receipt status is `BLOCKED_HUMAN`; do not stage, commit, push, or delete artifacts.
 
 ## Phase 01 disposition
 
@@ -8,23 +27,31 @@ Andy accepted final menus 10/10, V1 8/8, V2 14/14; Claude appearance regression 
 
 D6 Tag toolbar overflow is deferred to Phase 02. D7 Filters clipping is deferred to Phase 03 with attribution unresolved; investigate whether Open in Tag Queue increases intrinsic width pressure when preview results are active. Preserve VoiceOver waiver and all remaining verification limitations in `QA/PHASE_01_FINAL_ACCEPTANCE.md`. Automated UI tests remain suspended. The standalone Grok final report is unavailable; preserve only the accurately attributed summary supplied by Andy.
 
-## Phase 02 — Tag workspace redesign handoff
+## Phase 02 — Workspace customization planning handoff
 
-Use the accepted shared shell and approved references: `Design/FrameWork Studio Decision Guide.md` and `Design/FrameWork Studio Prototype.html`. Preserve the existing manual tagging behavior, exact-asset Undo semantics, Photos integration, selection behavior, and current safeguards. Include D6 overflow correction in the scope and acceptance criteria. Add regression coverage for selection, batch behavior, keyword identity, keyboard interaction, and Undo across supported widths.
+### Phase 02G.0 refined preflight update
 
-ChatGPT will separately define and approve Phase 02 design and implementation requirements. Do not begin implementation until that approval exists. No Phase 02 implementation has started.
+The refined Tag workspace design package is present in `../Design/Phase02/Refined/` and is the controlling Phase 02 direction. Its approved scope is Tag-only, superseding earlier all-workspace customization planning. Preserve all six approved product decisions and the six corrective finding resolutions documented in `PHASE_02_PRODUCT_DECISION_REGISTER.md` and `PHASE_02_CORRECTIVE_FINDINGS.md`.
+
+Engineering preflight is documented in `PHASE_02G_0_ENGINEERING_PREFLIGHT.md`; implementation checkpoints are in `PHASE_02G_IMPLEMENTATION_PLAN.md`. Visual acceptance and simulated 40/40 prototype assertions are not native acceptance evidence. P02-I01 per-asset outcomes and targeted post-write reconciliation require architectural approval before source implementation. Do not change source or begin implementation until architectural review and separate authorization.
+
+Earlier Phase 02 planning recorded three broad documentation decisions on 2026-12-28. The refined approved package and Tag-only scope below supersede the all-workspace customization portion for Phase 02.
+
+The accepted shared shell and earlier references remain historical context. Use the refined package at `Design/Phase02/Refined/` as the controlling Phase 02 design. Customize Tag only; preserve all other workspaces and existing safeguards. Include D6 Tag toolbar overflow correction.
+
+Future Intelligence references are illustrative only; Phase 02 does not change Intelligence analysis, proposals, vocabulary mapping, or apply behavior. Documentation planning is complete. Phase 02 source implementation is not authorized and has not started.
 
 ## Human Receipt
 
-- Status: `READY_TO_COMMIT`.
-- Andy authorized the local Phase 01 checkpoint with message `Complete Phase 01 FrameWork Studio foundation`.
-- No remote push, production installation, Photos metadata write, automated UI test, or Phase 02 implementation.
+- Status: `BLOCKED_HUMAN` pending architectural review of Phase 02G.0.
+- The refined Tag-only package supersedes the earlier all-workspace planning. Phase 02 source implementation is not authorized.
+- No build, test, remote push, production installation, or Photos metadata write was performed for this preflight.
 
 ---
 
 ## Historical handoff records
 
-The following prior-round notes are retained as history. Any earlier `BLOCKED_HUMAN`/`NEEDS_QA` status is superseded by the Phase 01 final acceptance above.
+The following prior-round notes are retained as history. Phase 01's earlier statuses are reconciled by its final acceptance; the Phase 02G.0 Human Receipt above controls the current relay state.
 
 ## Latest AI handoff — D4 / R1 only (2026-12-28)
 
