@@ -10,6 +10,8 @@ import AppKit
 
 struct IntelligenceModeView: View {
     @EnvironmentObject private var model: TaggerModel
+    @Environment(\.frameWorkPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     var personalization: PersonalizationStore? = nil
     var onSendToReview: (([PhotoAnalysisProposal]) -> Void)? = nil
     @State private var proposals: [PhotoAnalysisProposal] = []
@@ -59,19 +61,31 @@ struct IntelligenceModeView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text("Intelligence").font(.title2.bold())
-                    Text("On-Device · Read-Only")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                    Text("On-Device")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.textSecondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(.quaternary.opacity(0.6), in: Capsule())
+                        .background(palette.insetSurface, in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(palette.border, lineWidth: 1)
+                        }
+                    Text("Read-Only")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.success)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(palette.successSurface, in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(palette.success.opacity(0.35), lineWidth: 1)
+                        }
                 }
                 Text("Matches Apple Vision + OCR detections to your existing Photos keywords. Nothing is written to Photos.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
             }
 
             Spacer()
@@ -82,6 +96,7 @@ struct IntelligenceModeView: View {
                 } label: {
                     Label("Copy Analysis Log", systemImage: "doc.on.clipboard")
                 }
+                .buttonStyle(FrameWorkButtonStyle(role: .secondary))
                 .disabled(isAnalyzing)
                 .accessibilityIdentifier("intelligenceCopyLogButton")
                 .help("Copy raw detections, matched proposals, and unmapped signals as JSON for offline evaluation.")
@@ -93,6 +108,7 @@ struct IntelligenceModeView: View {
                 } label: {
                     Label("Send All to Review", systemImage: "checklist")
                 }
+                .buttonStyle(FrameWorkButtonStyle(role: .secondary))
                 .disabled(isAnalyzing || hasStaleResults)
                 .accessibilityIdentifier("intelligenceSendToReviewButton")
                 .help("Open these proposals in Review Center to accept, reject, edit, and apply.")
@@ -107,6 +123,7 @@ struct IntelligenceModeView: View {
                     Label("Analyze Selection", systemImage: "sparkles")
                 }
             }
+            .buttonStyle(FrameWorkButtonStyle(role: .primary))
             .disabled(isAnalyzing || model.items.isEmpty || model.selectionReadState != .valid)
             .accessibilityIdentifier("intelligenceAnalyzeButton")
             .help("Run on-device Vision classification on the photos currently selected in Photos.")
@@ -158,6 +175,9 @@ struct IntelligenceModeView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(analyzedSelectionIDs.isEmpty ? "Photos selection" : "Analyzed photo")
                 .font(FrameWorkTypography.sectionTitle)
+            let loupeBg = colorScheme == .dark
+                ? Color(red: 12.0 / 255, green: 14.0 / 255, blue: 18.0 / 255)
+                : Color(red: 25.0 / 255, green: 29.0 / 255, blue: 36.0 / 255)
             Group {
                 if let id = displayedID, let image = previewImage(for: id) {
                     Image(nsImage: image)
@@ -167,13 +187,17 @@ struct IntelligenceModeView: View {
                 } else {
                     Image(systemName: "photo")
                         .font(.largeTitle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.45))
                         .accessibilityLabel("Photo preview unavailable")
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 280)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .background(loupeBg, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                    .strokeBorder(palette.border, lineWidth: 1)
+            }
             if previewIDs.count > 1 {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -380,6 +404,7 @@ private struct ProposalCard: View {
     let thumbnail: NSImage?
     let vocabulary: [String]
     var onMapAlias: ((String, String) -> Void)? = nil
+    @Environment(\.frameWorkPalette) private var palette
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -387,19 +412,22 @@ private struct ProposalCard: View {
                 HStack(spacing: 6) {
                     Text(shortID(proposal.assetID))
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                     Spacer()
                     Text("Read-only analysis")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(palette.success)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(palette.successSurface, in: Capsule())
                 }
 
                 if proposal.keywordProposals.isEmpty {
                     Text("No existing Photos keywords matched.")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(proposal.keywordProposals) { item in
                             KeywordProposalRow(proposal: item)
                         }
@@ -408,20 +436,23 @@ private struct ProposalCard: View {
 
                 if !proposal.unmappedDetections.isEmpty {
                     DisclosureGroup("Not in your Photos keywords (\(proposal.unmappedDetections.count))") {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             ForEach(Array(proposal.unmappedDetections.prefix(12).enumerated()), id: \.offset) { _, det in
-                                HStack(spacing: 6) {
+                                HStack(spacing: 8) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(det.label).font(.caption)
+                                        Text(det.label)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(palette.textPrimary)
                                         if let source = det.providerName {
-                                            Text(source).font(.caption2).foregroundStyle(.secondary)
+                                            Text(source)
+                                                .font(.caption2)
+                                                .foregroundStyle(palette.textTertiary)
                                         }
                                     }
-                                    .foregroundStyle(.secondary)
                                     Spacer()
                                     Text(percent(det.confidence))
                                         .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(palette.success)
                                     if let onMapAlias, !vocabulary.isEmpty {
                                         Menu("Map…") {
                                             ForEach(vocabulary, id: \.self) { kw in
@@ -432,26 +463,40 @@ private struct ProposalCard: View {
                                         }
                                         .menuStyle(.borderlessButton)
                                         .fixedSize()
-                                        .font(.caption2)
+                                        .font(.caption2.weight(.semibold))
                                         .help("Teach Intelligence to map “\(det.label)” to an existing Photos keyword.")
                                     }
                                 }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: 6))
                             }
                         }
-                        .padding(.top, 2)
+                        .padding(.top, 4)
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
                 }
             }
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+        .padding(12)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
     }
 }
 
 private struct KeywordProposalRow: View {
     let proposal: KeywordProposal
+    @Environment(\.frameWorkPalette) private var palette
+
+    private var barColor: Color {
+        if proposal.confidence >= 0.8 { return palette.success }
+        if proposal.confidence >= 0.6 { return palette.accent }
+        return palette.warning
+    }
 
     var body: some View {
         DisclosureGroup {
@@ -459,27 +504,46 @@ private struct KeywordProposalRow: View {
                 ForEach(Array(proposal.provenance.enumerated()), id: \.offset) { _, signal in
                     Text("\(signal.providerName) · \(percent(signal.confidence)) detection confidence")
                         .font(.caption)
+                        .foregroundStyle(palette.textPrimary)
                     Text(signal.rawLabel)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                     if let note = signal.note {
-                        Text(note).font(.caption).foregroundStyle(.secondary)
+                        Text(note).font(.caption).foregroundStyle(palette.textTertiary)
                     }
                 }
             }
             .padding(.leading, 8)
+            .padding(.top, 4)
         } label: {
-            HStack(spacing: 6) {
-                Text(proposal.keyword).font(.callout.weight(.medium))
-                Spacer()
+            HStack(spacing: 10) {
+                Text(proposal.keyword)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer(minLength: 8)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(palette.insetSurface)
+                        .frame(width: 68, height: 6)
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: max(4, 68 * min(1, CGFloat(proposal.confidence))), height: 6)
+                }
+                Text(percent(proposal.confidence))
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(barColor)
+                    .frame(minWidth: 34, alignment: .trailing)
                 Text(proposal.needsReview ? "Review" : "High")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Score \(percent(proposal.confidence))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(proposal.needsReview ? palette.warning : palette.success)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(proposal.needsReview ? palette.warningSurface : palette.successSurface, in: Capsule())
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(palette.insetSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
     }
 }
 

@@ -20,6 +20,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     let personalization: PersonalizationStore
+    @Environment(\.frameWorkPalette) private var palette
     @State private var section: SettingsSection = .personalization
     @State private var confirmingReset = false
     @State private var removal: Removal?
@@ -181,18 +182,40 @@ struct SettingsView: View {
     }
 
     private var storage: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(personalization.storageDescription, systemImage: "doc.text")
-                .textSelection(.enabled)
-            Text("Personalization is stored by Photo Tagger separately from your Photos library.")
-                .font(.callout).foregroundStyle(.secondary)
-            Divider()
-            Text("Reset personalization").font(FrameWorkTypography.sectionTitle)
-            Text("Remove \(personalization.signals.count) learned signals and \(personalization.aliases.count) custom aliases. This leaves Photos and the enable setting unchanged.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("Reset All…", role: .destructive) { confirmingReset = true }
-                .disabled(personalization.signals.isEmpty && personalization.aliases.isEmpty)
-                .accessibilityIdentifier("personalizationResetButton")
+        VStack(alignment: .leading, spacing: 14) {
+            FrameWorkCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("App-Owned Storage", systemImage: "externaldrive")
+                        .font(FrameWorkTypography.sectionTitle)
+                    Label(personalization.storageDescription, systemImage: "doc.text")
+                        .font(.callout)
+                        .textSelection(.enabled)
+                    Text("Personalization is stored by Photo Tagger separately from your Photos library.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Danger Zone · Reset Learned Signals")
+                        .font(FrameWorkTypography.sectionTitle)
+                        .foregroundStyle(palette.destructive)
+                    Text("Remove \(personalization.signals.count) learned signals and \(personalization.aliases.count) custom aliases. Your Photos library and existing keywords are never affected.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                Button("Reset All…", role: .destructive) { confirmingReset = true }
+                    .buttonStyle(FrameWorkButtonStyle(role: .destructive))
+                    .disabled(personalization.signals.isEmpty && personalization.aliases.isEmpty)
+                    .accessibilityIdentifier("personalizationResetButton")
+            }
+            .padding(FrameWorkSpacing.large)
+            .background(palette.destructiveSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                    .strokeBorder(palette.destructive.opacity(0.42), lineWidth: 1)
+            }
         }
     }
 }

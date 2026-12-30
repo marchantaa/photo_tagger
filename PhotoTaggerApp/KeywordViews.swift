@@ -7,11 +7,11 @@ enum ButtonSize: Int, CaseIterable {
     case small = 0, medium = 1, large = 2
 
     var font: CGFloat { [12, 13, 13.5][rawValue] }
-    var minWidth: CGFloat { [152, 186, 226][rawValue] }
-    var height: CGFloat { [34, 44, 58][rawValue] }
-    var lineLimit: Int { [1, 2, 3][rawValue] }
+    var minWidth: CGFloat { [152, 192, 226][rawValue] }
+    var height: CGFloat { [34, 48, 60][rawValue] }
+    var lineLimit: Int { [1, 3, 3][rawValue] }
     var horizontalPadding: CGFloat { [8, 10, 12][rawValue] }
-    var verticalPadding: CGFloat { [5, 7, 10][rawValue] }
+    var verticalPadding: CGFloat { [5, 8, 10][rawValue] }
     var label: String { ["S", "M", "L"][rawValue] }
 }
 
@@ -201,6 +201,7 @@ struct KeywordButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.frameWorkPalette) private var palette
     @State private var isHovered = false
     @FocusState private var isKeyboardFocused: Bool
 
@@ -309,9 +310,25 @@ struct KeywordButton: View {
             }
             if let libraryCount {
                 Text(libraryCount.formatted())
-                    .font(.system(size: size == .small ? 9 : 11, weight: .regular, design: .rounded))
+                    .font(.system(size: size == .small ? 9.5 : 11, weight: .medium, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(presentation.state == .all && presentation.isEnabled ? Color.white : Color.secondary)
+                    .foregroundStyle(presentation.state == .all && presentation.isEnabled ? Color.white : palette.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        presentation.state == .all && presentation.isEnabled
+                            ? Color.white.opacity(0.20)
+                            : palette.insetSurface,
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            presentation.state == .all && presentation.isEnabled
+                                ? Color.white.opacity(0.25)
+                                : palette.border.opacity(0.65),
+                            lineWidth: 0.75
+                        )
+                    )
                     .accessibilityHidden(true)
             }
         }
@@ -346,19 +363,19 @@ struct KeywordButton: View {
     }
 
     private var backgroundColor: Color {
-        guard presentation.isEnabled else { return Color.gray.opacity(0.09) }
+        guard presentation.isEnabled else { return palette.control.opacity(0.45) }
         switch presentation.state {
-        case .all: return colorScheme == .light ? KeywordContrastPalette.approvedLightBlue : Color.accentColor
-        case .some: return Color.accentColor.opacity(0.12)
-        case .none: return isHovered ? Color.secondary.opacity(0.18) : Color.gray.opacity(0.12)
+        case .all: return palette.accent
+        case .some: return palette.accent.opacity(0.14)
+        case .none: return isHovered ? palette.hover : palette.control
         }
     }
 
     private var borderColor: Color {
-        guard presentation.isEnabled else { return Color.secondary.opacity(0.12) }
-        if isPartial { return Color.accentColor.opacity(0.46) }
-        if presentation.state == .all { return Color.accentColor }
-        return Color.secondary.opacity(isHovered ? 0.52 : 0.3)
+        guard presentation.isEnabled else { return palette.border.opacity(0.45) }
+        if isPartial { return palette.accent.opacity(0.55) }
+        if presentation.state == .all { return palette.accent }
+        return isHovered ? palette.accent.opacity(0.50) : palette.border
     }
 
     private var borderStyle: StrokeStyle {

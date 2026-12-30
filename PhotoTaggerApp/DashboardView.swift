@@ -108,6 +108,7 @@ nonisolated struct DashboardSnapshot: Equatable, Sendable {
 
 struct DashboardView: View {
     @EnvironmentObject private var model: TaggerModel
+    @Environment(\.frameWorkPalette) private var palette
     let store: ReviewBatchStore
     var onOpenIntelligence: (() -> Void)? = nil
     var onOpenReview: (() -> Void)? = nil
@@ -215,7 +216,7 @@ struct DashboardView: View {
     }
 
     private func nextAction(_ snap: DashboardSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Next action").font(FrameWorkTypography.sectionTitle)
             switch snap.nextAction {
             case .review:
@@ -223,42 +224,55 @@ struct DashboardView: View {
                      ? "\(snap.needsVerification) photos need verification in Review."
                      : "Review pending decisions and any failed changes.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let onOpenReview {
-                    Button(action: onOpenReview) { Label("Open Review", systemImage: "checklist") }
-                }
             case .analyze:
                 Text("\(snap.notProcessed) selected photos have no review item yet.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let onOpenIntelligence {
-                    Button(action: onOpenIntelligence) { Label("Open Intelligence", systemImage: "sparkles") }
-                }
             case .complete:
                 Text("No pending review or unprocessed photos in this work set.")
                     .font(.callout).foregroundStyle(.secondary)
             case .empty:
                 Text("Select photos in Photos to start a work set.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let onOpenIntelligence {
-                    Button(action: onOpenIntelligence) { Label("Open Intelligence", systemImage: "sparkles") }
-                }
             }
-            if snap.failed > 0 {
-                Button {
-                    store.retryFailed()
-                    onOpenReview?()
-                } label: {
-                    Label("Review failed items (\(snap.failed))", systemImage: "arrow.clockwise")
+            HStack(spacing: 10) {
+                switch snap.nextAction {
+                case .review:
+                    if let onOpenReview {
+                        Button(action: onOpenReview) { Label("Open Review", systemImage: "checklist") }
+                            .buttonStyle(FrameWorkButtonStyle(role: .primary))
+                    }
+                case .analyze, .empty:
+                    if let onOpenIntelligence {
+                        Button(action: onOpenIntelligence) { Label("Open Intelligence", systemImage: "sparkles") }
+                            .buttonStyle(FrameWorkButtonStyle(role: .primary))
+                    }
+                case .complete:
+                    EmptyView()
                 }
-                .accessibilityIdentifier("dashboardRetryFailedButton")
-            }
-            if !store.items.isEmpty {
-                Button("Clear Batch", role: .destructive) { confirmingClear = true }
-                    .controlSize(.small)
+                if snap.failed > 0 {
+                    Button {
+                        store.retryFailed()
+                        onOpenReview?()
+                    } label: {
+                        Label("Review failed items (\(snap.failed))", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(FrameWorkButtonStyle(role: .secondary))
+                    .accessibilityIdentifier("dashboardRetryFailedButton")
+                }
+                Spacer(minLength: 0)
+                if !store.items.isEmpty {
+                    Button("Clear Batch", role: .destructive) { confirmingClear = true }
+                        .buttonStyle(FrameWorkButtonStyle(role: .destructive))
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .padding(14)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
     }
 
     private func auditStrip(_ snap: DashboardSnapshot) -> some View {
@@ -296,7 +310,8 @@ struct DashboardView: View {
 
     private func keywordCounts(_ counts: [String: Int]) -> some View {
         let top = DashboardSnapshot.topKeywords(counts)
-        return VStack(alignment: .leading, spacing: 8) {
+        let maxCount = max(top.map(\.count).max() ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Top library keywords").font(FrameWorkTypography.sectionTitle)
             if top.isEmpty {
                 Text("No observed keyword counts.").font(.caption).foregroundStyle(.secondary)
@@ -305,15 +320,41 @@ struct DashboardView: View {
                      ? "Photo counts from the latest library read."
                      : "Showing counts from the last successful library read.")
                     .font(.caption).foregroundStyle(.secondary)
-                ForEach(top, id: \.keyword) { entry in
-                    HStack {
-                        Text(entry.keyword)
-                        Spacer()
-                        Text(entry.count.formatted()).monospacedDigit().foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(top, id: \.keyword) { entry in
+                        let fraction = max(0.03, CGFloat(entry.count) / CGFloat(maxCount))
+                        HStack(spacing: 12) {
+                            Text(entry.keyword)
+                                .font(.callout)
+                                .lineLimit(1)
+                                .frame(width: 210, alignment: .leading)
+                            GeometryReader { geometry in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(palette.insetSurface)
+                                        .frame(height: 8)
+                                    Capsule()
+                                        .fill(palette.accent)
+                                        .frame(width: geometry.size.width * fraction, height: 8)
+                                }
+                                .frame(maxHeight: .infinity)
+                            }
+                            .frame(maxWidth: 420, minHeight: 12, maxHeight: 12)
+                            Text(entry.count.formatted())
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(minWidth: 52, alignment: .trailing)
+                        }
                     }
-                    .font(.callout)
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.border, lineWidth: 1)
         }
     }
 

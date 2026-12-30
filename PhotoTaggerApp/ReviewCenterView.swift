@@ -8,6 +8,8 @@ import SwiftUI
 
 struct ReviewCenterView: View {
     @EnvironmentObject private var model: TaggerModel
+    @Environment(\.frameWorkPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     let store: ReviewBatchStore
     var personalization: PersonalizationStore? = nil
     var onOpenIntelligence: (() -> Void)? = nil
@@ -40,9 +42,28 @@ struct ReviewCenterView: View {
                     .foregroundStyle(.secondary)
             }
             content
-            Label("Apply writes accepted keywords only. Titles and captions remain drafts.", systemImage: "lock.shield")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Label("Explicit Review Safeguard", systemImage: "lock.shield")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.success)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(palette.successSurface, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(palette.success.opacity(0.35), lineWidth: 1)
+                    }
+                Text("Nothing is written to your Photos library until you explicitly confirm Apply. Titles and captions remain drafts.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                    .strokeBorder(palette.border, lineWidth: 1)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -56,10 +77,10 @@ struct ReviewCenterView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Review").font(.title2.bold())
+                Text("Review Center").font(.title2.bold())
                 Text(summaryLine)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
             }
 
             Spacer()
@@ -70,7 +91,7 @@ struct ReviewCenterView: View {
                 Button("Accept High") {
                     store.acceptAllHighConfidence()
                 }
-                .controlSize(.small)
+                .buttonStyle(FrameWorkButtonStyle(role: .secondary))
                 .disabled(isApplying || showingConfirm)
                 .help("Accept every high-confidence keyword proposal.")
 
@@ -81,6 +102,7 @@ struct ReviewCenterView: View {
                 } label: {
                     Label("Apply All (\(pendingChanges.count))", systemImage: "checkmark.circle")
                 }
+                .buttonStyle(FrameWorkButtonStyle(role: .primary))
                 .disabled(isApplying || showingConfirm || pendingChanges.isEmpty)
                 .accessibilityIdentifier("reviewApplyButton")
                 .help("Preview exact changes for all ready photos and confirm before writing to Photos.")
@@ -270,6 +292,9 @@ struct ReviewCenterView: View {
             if let item = selectedItem {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Captured photo").font(FrameWorkTypography.sectionTitle)
+                    let loupeBg = colorScheme == .dark
+                        ? Color(red: 12.0 / 255, green: 14.0 / 255, blue: 18.0 / 255)
+                        : Color(red: 25.0 / 255, green: 29.0 / 255, blue: 36.0 / 255)
                     Group {
                         if let image = model.selectionThumbnails.first(where: { $0.id == item.assetID })?.image
                             ?? model.thumbnail(for: item.assetID) {
@@ -280,13 +305,17 @@ struct ReviewCenterView: View {
                         } else {
                             Image(systemName: "photo")
                                 .font(.largeTitle)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.white.opacity(0.45))
                                 .accessibilityLabel("Captured photo preview unavailable")
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 220)
-                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+                    .background(loupeBg, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                            .strokeBorder(palette.border, lineWidth: 1)
+                    }
                     ReviewItemCard(
                         item: item,
                         store: store,
@@ -339,14 +368,15 @@ private struct ReviewItemCard: View {
     let store: ReviewBatchStore
     let isDisabled: Bool
     var onApplyItem: (() -> Void)? = nil
+    @Environment(\.frameWorkPalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text(shortID(item.assetID))
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                     outcomeBadge(item.outcome)
                     Spacer()
                     HStack(spacing: 6) {
@@ -362,44 +392,48 @@ private struct ReviewItemCard: View {
                      ? "On photo now: None"
                      : "On photo now: \(item.currentKeywords.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.joined(separator: ", "))")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
                     .textSelection(.enabled)
 
                 if item.proposedKeywords.isEmpty {
                     Text("No keyword proposals for this photo.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                 } else {
                     let existingKeywords = Set(item.currentKeywords)
                     ForEach(item.proposedKeywords) { kw in
                         let isAlreadyOnPhoto = existingKeywords.contains(kw.keyword)
-                        HStack(spacing: 6) {
+                        let barColor = kw.confidence >= 0.8 ? palette.success : (kw.confidence >= 0.6 ? palette.accent : palette.warning)
+                        HStack(spacing: 8) {
                             Text(kw.keyword)
                                 .font(.callout.weight(kw.decision == .accepted ? .medium : .regular))
-                                .strikethrough(kw.decision == .rejected, color: .secondary)
-                                .foregroundStyle(kw.decision == .rejected ? .secondary : .primary)
-
-                            Text("\(Int((kw.confidence * 100).rounded()))%")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
+                                .strikethrough(kw.decision == .rejected, color: palette.textTertiary)
+                                .foregroundStyle(kw.decision == .rejected ? palette.textTertiary : palette.textPrimary)
 
                             if isAlreadyOnPhoto {
                                 Text("Already on photo")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(palette.textSecondary)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1)
-                                    .background(.quaternary.opacity(0.6), in: Capsule())
+                                    .background(palette.insetSurface, in: Capsule())
                             }
 
-                            if kw.level != .high {
-                                Image(systemName: "exclamationmark.triangle")
-                                    .font(.caption2)
-                                    .foregroundStyle(.orange)
-                                    .help("Low/medium confidence — review before applying.")
+                            Spacer(minLength: 8)
+
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(palette.insetSurface)
+                                    .frame(width: 56, height: 6)
+                                Capsule()
+                                    .fill(barColor)
+                                    .frame(width: max(4, 56 * min(1, CGFloat(kw.confidence))), height: 6)
                             }
 
-                            Spacer()
+                            Text("\(Int((kw.confidence * 100).rounded()))%")
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(barColor)
+                                .frame(minWidth: 30, alignment: .trailing)
 
                             Button {
                                 store.setKeywordDecision(
@@ -408,8 +442,29 @@ private struct ReviewItemCard: View {
                                     decision: kw.decision == .accepted ? .pending : .accepted
                                 )
                             } label: {
-                                Image(systemName: kw.decision == .accepted ? "checkmark.circle.fill" : "checkmark.circle")
-                                    .foregroundStyle(kw.decision == .accepted ? .green : .secondary)
+                                if kw.decision == .accepted {
+                                    Label("Approved", systemImage: "checkmark")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(palette.success)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(palette.successSurface, in: RoundedRectangle(cornerRadius: 5))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 5)
+                                                .strokeBorder(palette.success.opacity(0.45), lineWidth: 1)
+                                        }
+                                } else {
+                                    Text("Approve")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(palette.textPrimary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(palette.control, in: RoundedRectangle(cornerRadius: 5))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 5)
+                                                .strokeBorder(palette.border, lineWidth: 1)
+                                        }
+                                }
                             }
                             .buttonStyle(.plain)
                             .disabled(isDisabled)
@@ -422,13 +477,18 @@ private struct ReviewItemCard: View {
                                     decision: kw.decision == .rejected ? .pending : .rejected
                                 )
                             } label: {
-                                Image(systemName: kw.decision == .rejected ? "xmark.circle.fill" : "xmark.circle")
-                                    .foregroundStyle(kw.decision == .rejected ? .red : .secondary)
+                                Image(systemName: kw.decision == .rejected ? "xmark.circle.fill" : "xmark")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(kw.decision == .rejected ? palette.destructive : palette.textTertiary)
+                                    .frame(width: 20, height: 20)
                             }
                             .buttonStyle(.plain)
                             .disabled(isDisabled)
                             .accessibilityLabel("Reject \(kw.keyword)")
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(palette.insetSurface.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
 
@@ -436,13 +496,13 @@ private struct ReviewItemCard: View {
                     HStack {
                         Text("Adds: \(item.keywordsToAdd.joined(separator: ", "))")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.textSecondary)
                         Spacer()
                         if let onApplyItem, item.hasPendingChange {
                             Button("Apply This Photo") {
                                 onApplyItem()
                             }
-                            .controlSize(.small)
+                            .buttonStyle(FrameWorkButtonStyle(role: .primary))
                             .disabled(isDisabled)
                             .accessibilityIdentifier("reviewApplySelectedPhotoButton")
                         }
@@ -470,8 +530,12 @@ private struct ReviewItemCard: View {
                 }
             }
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+        .padding(12)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
     }
 
     @ViewBuilder
@@ -479,25 +543,34 @@ private struct ReviewItemCard: View {
         switch outcome {
         case .pending:
             Text("Pending")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(palette.warning)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(palette.warningSurface, in: Capsule())
         case .applied:
             Label(outcome.label, systemImage: "checkmark.circle.fill")
-                .font(.caption2)
-                .foregroundStyle(.green)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(palette.success)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(palette.successSurface, in: Capsule())
         case .skipped:
             Text("Skipped")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(palette.textTertiary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(palette.insetSurface, in: Capsule())
         case .uncertain(let why):
             Label("Needs verification: \(why)", systemImage: "exclamationmark.triangle")
                 .font(.caption2)
-                .foregroundStyle(.orange)
+                .foregroundStyle(palette.warning)
         case .failed(let why):
             Label {
-                Text("Failed: \(why)").foregroundStyle(.primary)
+                Text("Failed: \(why)").foregroundStyle(palette.textPrimary)
             } icon: {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(palette.warning)
             }
             .font(.caption2)
         }

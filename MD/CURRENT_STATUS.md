@@ -1,3 +1,13 @@
+# Current checkpoint — Darkroom Atelier UI Pass (Sections 1–5 applied, 2026-12-30)
+
+- Branch `main` baseline before this UI pass was `df1ac8c` (pushed to `origin/main`), with Phases 00–09 complete for personal use, album-switch latency fix (`2a89f0a`), and VoiceOver top-level workspace navigation (`df1ac8c`) verified.
+- Applied **Darkroom Atelier** graphical update across Sections 1–4 (`FrameWorkDesignSystem.swift`, `KeywordViews.swift`, `KeywordPanelView.swift`, `TagWorkspaceView.swift`, `FiltersModeView.swift`, `IntelligenceModeView.swift`, `ReviewCenterView.swift`, `DashboardView.swift`, `SettingsView.swift`, plus `KeywordPresentationTests.swift` aligned to the new 3-line `M` tile targets).
+- Added custom `PreviewHeightSlider` with an outlined pill thumb so the knob stays crisp against the light `#E6EBF2` sidebar.
+- Preserved all Photos safety invariants (no direct SQLite writes, Intelligence read-only, existing `System / Light / Dark` toolbar appearance selector intact).
+- Full roadmap tracked in `MD/GRAPHICAL_UPDATE_ROADMAP.md`. Final Release build, `PhotoTaggerTests` run, compact `600 pt` check, and system accessibility toggle checks (Increase Contrast, Reduce Motion, Dynamic Type) are ready to run on host via Terminal.app before committing and pushing.
+
+---
+
 # Current checkpoint — Phase 09 personal-use release accepted; polling update installed (2026-12-29)
 
 - Phase 09 personal-use release decision is recorded in QA/Phase09/PHASE_09_RELEASE_READINESS.md. Public distribution and notarization remain deferred.

@@ -12,6 +12,7 @@ nonisolated enum FiltersLayoutTier: Equatable {
 
 struct FiltersModeView: View {
     @EnvironmentObject private var model: TaggerModel
+    @Environment(\.frameWorkPalette) private var palette
     // Owned by ContentView so the draft and preview survive switching to Tag and back.
     @Binding var draft: FilterDraft
     @Binding var preview: FilterPreviewResult?
@@ -159,51 +160,108 @@ struct FiltersModeView: View {
 
     private var editor: some View {
         let issues = draft.issues()
+        let isValid = issues.isEmpty
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Filter").font(.title2.bold())
-
-            ScrollView {
-                FilterGroupCard(
-                    draft: $draft,
-                    group: draft.root,
-                    isRoot: true,
-                    issues: issues,
-                    keywords: model.allKeywords
-                )
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Condition Builder").font(.title2.bold())
+                    Text("Combine keyword rules across your Photos library.")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Text("Read-Only")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.success)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(palette.successSurface, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(palette.success.opacity(0.35), lineWidth: 1)
+                    }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(filter.summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                if !issues.isEmpty {
-                    // Orange only on the icon: orange text is ~2.2:1 on light backgrounds.
-                    Label {
-                        Text("Fix the highlighted rows to preview.").foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    FilterGroupCard(
+                        draft: $draft,
+                        group: draft.root,
+                        isRoot: true,
+                        issues: issues,
+                        keywords: model.allKeywords
+                    )
+
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(palette.accentText)
+                            .padding(.top, 1)
+                        Text(isValid
+                             ? "Tip: Add a second condition (e.g., Has or Does Not Have another keyword) to narrow your match set before queuing for rapid tagging."
+                             : "Choose a keyword for each row to preview. Saved filters stay local until you create an album.")
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.caption)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                            .strokeBorder(palette.accent.opacity(0.28), lineWidth: 1)
+                    }
                 }
             }
 
-            HStack {
-                Spacer()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("LIVE FILTER QUERY")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.textTertiary)
+                    Spacer()
+                    Text(isValid ? "Valid syntax" : "Needs keyword")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(isValid ? palette.success : palette.textSecondary)
+                }
+
+                Text(filter.summary)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(palette.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                            .strokeBorder(palette.border, lineWidth: 1)
+                    }
+
                 Button {
                     runPreview()
                 } label: {
-                    if isLoading {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Preview", systemImage: "magnifyingglass")
+                    HStack {
+                        Spacer()
+                        if isLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Run Preview", systemImage: "magnifyingglass")
+                        }
+                        Spacer()
                     }
                 }
+                .buttonStyle(FrameWorkButtonStyle(role: .primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(isLoading || !issues.isEmpty || !model.filtersLibraryState.canPreview)
+                .disabled(isLoading || !isValid || !model.filtersLibraryState.canPreview)
                 .accessibilityLabel(isLoading ? "Previewing" : "Preview")
                 .accessibilityHint("Counts the photos that match this filter. Nothing in Photos changes.")
                 .accessibilityIdentifier("filtersPreviewButton")
+            }
+            .padding(12)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                    .strokeBorder(palette.border, lineWidth: 1)
             }
         }
     }
@@ -377,24 +435,56 @@ struct FiltersModeView: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("filtersThumbnailSize")
             .help("Change the size of preview thumbnails in Filters.")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile), spacing: 6)],
-                      alignment: .leading, spacing: 6) {
-                ForEach(value.sampleIDs, id: \.self) { id in
-                    Group {
-                        if let img = model.thumbnail(for: id) {
-                            Image(nsImage: img)
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            Image(systemName: "photo")
-                                .font(.title2)
-                                .foregroundStyle(.tertiary)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(.quaternary.opacity(0.5))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile), spacing: 8)],
+                      alignment: .leading, spacing: 8) {
+                ForEach(Array(value.sampleIDs.enumerated()), id: \.element) { index, id in
+                    let short = ThumbnailLoader.assetUUID(from: id)
+                    let displayID = short.count > 10 ? String(short.prefix(8)) + "…" : short
+                    VStack(spacing: 0) {
+                        ZStack(alignment: .topLeading) {
+                            Group {
+                                if let img = model.thumbnail(for: id) {
+                                    Image(nsImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
+                                    Image(systemName: "photo")
+                                        .font(.title2)
+                                        .foregroundStyle(palette.textTertiary)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background(palette.insetSurface)
+                                }
+                            }
+                            .frame(width: tile, height: max(64, tile - 22))
+                            .clipped()
+
+                            Text("#\(index + 1)")
+                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 4))
+                                .padding(5)
                         }
+
+                        HStack(spacing: 4) {
+                            Text(displayID)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(palette.textSecondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .frame(width: tile, alignment: .leading)
+                        .background(palette.surface)
                     }
-                    .frame(width: tile, height: tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(palette.border, lineWidth: 1)
+                    }
                 }
             }
             // One VoiceOver stop for the whole grid instead of a dozen identical "Matching photo" items.

@@ -3,6 +3,8 @@ import AppKit
 
 struct TagWorkspaceView: View {
     @EnvironmentObject private var model: TaggerModel
+    @Environment(\.frameWorkPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var filter: String
     @Binding var newKeyword: String
 
@@ -286,37 +288,81 @@ struct TagWorkspaceView: View {
         }
     }
 
+    private func categoryDotColor(for title: String) -> Color {
+        switch title {
+        case "All Keywords": palette.accent
+        case "Recent": palette.warning
+        case "Sports": Color(red: 0.25, green: 0.65, blue: 0.98)
+        case "Holiday": Color(red: 0.95, green: 0.45, blue: 0.45)
+        case "Music": Color(red: 0.68, green: 0.50, blue: 0.98)
+        case "Pro Pics": palette.success
+        case "Funny": Color(red: 0.96, green: 0.72, blue: 0.25)
+        default: palette.success.opacity(0.85)
+        }
+    }
+
     private var categoryRail: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CATEGORIES").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Button("All Keywords") { selectedCategory = nil }
-                .buttonStyle(.plain)
-                .fontWeight(selectedCategory == nil ? .semibold : .regular)
+        let allSelected = selectedCategory == nil
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("KEYWORD CATEGORIES")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textTertiary)
+                .padding(.horizontal, 4)
+            Button {
+                selectedCategory = nil
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(allSelected ? palette.accent : palette.textTertiary)
+                        .frame(width: 6, height: 6)
+                    Text("All Keywords")
+                        .font(.callout.weight(allSelected ? .semibold : .medium))
+                        .foregroundStyle(allSelected ? palette.accentText : palette.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    FrameWorkCountBadge(count: model.allKeywords.count, isEmphasized: allSelected)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(allSelected ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                .overlay {
+                    RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                        .strokeBorder(allSelected ? palette.accent.opacity(0.45) : .clear, lineWidth: 1)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+            }
+            .buttonStyle(.plain)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     ForEach(buildSections(model.allKeywords)) { section in
+                        let isSelected = selectedCategory == section.title
                         Button {
                             selectedCategory = section.title
                         } label: {
-                            HStack {
-                                Text(section.title).lineLimit(1)
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(categoryDotColor(for: section.title))
+                                    .frame(width: 6, height: 6)
+                                Text(section.title)
+                                    .font(.callout.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? palette.accentText : palette.textPrimary)
+                                    .lineLimit(1)
                                 Spacer(minLength: 4)
-                                Text("\(section.keywords.count)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                FrameWorkCountBadge(count: section.keywords.count, isEmphasized: isSelected)
                             }
-                            .contentShape(Rectangle())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(isSelected ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                            .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
                         }
                         .buttonStyle(.plain)
-                        .fontWeight(selectedCategory == section.title ? .semibold : .regular)
-                        .padding(.vertical, 4)
                     }
                 }
             }
         }
         .padding(12)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(palette.sidebar)
         .accessibilityIdentifier("tagCategoryRail")
     }
 
@@ -362,6 +408,7 @@ struct TagWorkspaceView: View {
                     }
                 }
             }
+            assetDetailsCard
             KeywordUndoControl(model: model)
             Spacer(minLength: 0)
         }
@@ -369,10 +416,51 @@ struct TagWorkspaceView: View {
         // Fill the pane and pin content to the leading edge; without this the inspector content
         // is centred inside its fixed-width frame whenever its intrinsic width is smaller.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(palette.sidebar)
         .accessibilityIdentifier("tagSelectionInspector")
         .onChange(of: model.selectionThumbnails.first?.id) { _, _ in
             DispatchQueue.main.async { model.previewSubmitted() }
+        }
+    }
+
+    private var assetDetailsCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Asset Details")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+            VStack(spacing: 4) {
+                if let firstID = localPreview.id ?? model.items.first?.id {
+                    let short = ThumbnailLoader.assetUUID(from: firstID)
+                    assetDetailRow("Asset ID", value: short.count > 10 ? String(short.prefix(8)) + "…" : short, monospaced: true)
+                }
+                assetDetailRow("Library", value: URL(fileURLWithPath: model.libraryPath).lastPathComponent)
+                assetDetailRow("Sync Mode", value: "Direct Tag Toggle", valueColor: palette.success)
+                assetDetailRow(
+                    "Selection",
+                    value: model.selectionReadState == .valid ? "Confirmed" : "Refreshing",
+                    valueColor: model.selectionReadState == .valid ? palette.textSecondary : palette.warning
+                )
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private func assetDetailRow(_ label: String, value: String, monospaced: Bool = false, valueColor: Color? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(palette.textTertiary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(monospaced ? .caption.monospaced() : .caption.weight(.medium))
+                .foregroundStyle(valueColor ?? palette.textPrimary)
+                .lineLimit(1)
         }
     }
 
@@ -387,10 +475,12 @@ struct TagWorkspaceView: View {
                         .frame(height: preferences.previewHeight)
                     Text(item.filename ?? "Photo 1").font(.caption).lineLimit(2)
                     Text(item.image == nil ? "Thumbnail unavailable" : "Cached thumbnail · Not full-res").font(.caption).foregroundStyle(.secondary)
-                    Slider(value: $previewHeight, in: 110...240, step: 1) {
+                    HStack(spacing: 10) {
                         Text("Preview height")
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                        PreviewHeightSlider(value: $previewHeight, range: 110...240)
                     }
-                    .accessibilityLabel("Single-photo preview height")
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
                         ForEach(Array(thumbnails.enumerated()), id: \.element.id) { index, item in
@@ -430,20 +520,27 @@ struct TagWorkspaceView: View {
     }
 
     private func cachedImage(_ image: NSImage?) -> some View {
-        GeometryReader { geometry in
+        let loupeBackground = colorScheme == .dark
+            ? Color(red: 12.0 / 255, green: 14.0 / 255, blue: 18.0 / 255)   // #0C0E12 Obsidian Loupe
+            : Color(red: 25.0 / 255, green: 29.0 / 255, blue: 36.0 / 255)   // #191D24 Proofing Frame
+        return GeometryReader { geometry in
             ZStack {
-                Color(nsColor: .controlBackgroundColor)
+                loupeBackground
                 if let image {
                     Image(nsImage: image).resizable().scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .accessibilityLabel("Cached photo thumbnail")
                 } else {
-                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Image(systemName: "photo").foregroundStyle(Color.white.opacity(0.45))
                         .accessibilityLabel("Thumbnail unavailable")
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
     }
 
     private func drawerContainer(for pane: TagWorkspacePane) -> some View {
@@ -575,5 +672,70 @@ struct TagWorkspaceView: View {
         densityRaw = KeywordDensity.medium.rawValue
         previewHeight = 168
         closeDrawer()
+    }
+}
+
+/// Custom single-photo preview height slider with a crisp outlined thumb pill in Light & Dark modes.
+private struct PreviewHeightSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    @Environment(\.frameWorkPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let trackHeight: CGFloat = 5
+    private let thumbWidth: CGFloat = 20
+    private let thumbHeight: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geometry in
+            let usableWidth = max(1, geometry.size.width - thumbWidth)
+            let fraction = CGFloat(min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound))))
+            let thumbX = usableWidth * fraction
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color(red: 15/255, green: 23/255, blue: 42/255).opacity(0.14))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(palette.accent)
+                    .frame(width: thumbX + thumbWidth / 2, height: trackHeight)
+
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: thumbWidth, height: thumbHeight)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.45)
+                                    : Color(red: 15/255, green: 23/255, blue: 42/255).opacity(0.32),
+                                lineWidth: 1
+                            )
+                    }
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16), radius: 2, y: 1)
+                    .offset(x: thumbX)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        let ratio = min(1, max(0, (gesture.location.x - thumbWidth / 2) / usableWidth))
+                        value = (range.lowerBound + Double(ratio) * (range.upperBound - range.lowerBound)).rounded()
+                    }
+            )
+        }
+        .frame(height: 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Single-photo preview height")
+        .accessibilityValue("\(Int(value.rounded())) points")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(range.upperBound, value + 10)
+            case .decrement: value = max(range.lowerBound, value - 10)
+            @unknown default: break
+            }
+        }
     }
 }

@@ -175,12 +175,12 @@ struct KeywordPresentationTests {
         #expect(ButtonSize.small.lineLimit == 1)
         #expect(ButtonSize.small.font == 12)
 
-        #expect(ButtonSize.medium.height == 44)
-        #expect(ButtonSize.medium.minWidth == 186)
-        #expect(ButtonSize.medium.lineLimit == 2)
+        #expect(ButtonSize.medium.height == 48)
+        #expect(ButtonSize.medium.minWidth == 192)
+        #expect(ButtonSize.medium.lineLimit == 3)
         #expect(ButtonSize.medium.font == 13)
 
-        #expect(ButtonSize.large.height == 58)
+        #expect(ButtonSize.large.height == 60)
         #expect(ButtonSize.large.minWidth == 226)
         #expect(ButtonSize.large.lineLimit == 3)
         #expect(ButtonSize.large.font == 13.5)
@@ -216,7 +216,7 @@ struct KeywordPresentationTests {
         #expect(displayLabel(keyword, section: "Very Long Synthetic Category Name")
             == "Keyword Label to Exercise Two Line Tile Containment")
         #expect(ButtonSize.small.lineLimit == 1)
-        #expect(ButtonSize.medium.lineLimit == 2)
+        #expect(ButtonSize.medium.lineLimit == 3)
         #expect(ButtonSize.large.lineLimit == 3)
     }
 }

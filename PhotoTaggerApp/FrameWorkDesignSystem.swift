@@ -52,58 +52,60 @@ struct FrameWorkPalette {
     static func palette(for colorScheme: ColorScheme) -> FrameWorkPalette {
         switch colorScheme {
         case .dark:
+            // Obsidian Darkroom
             FrameWorkPalette(
-                window: Color(hex: 0x141820),
-                toolbar: Color(hex: 0x1B202A),
-                sidebar: Color(hex: 0x1B202A),
-                surface: Color(hex: 0x242A35),
-                insetSurface: Color(hex: 0x1C222C),
-                control: Color(hex: 0x2C3442),
-                border: Color(hex: 0x3C4655),
-                separator: Color(hex: 0x3C4655),
-                textPrimary: Color(hex: 0xF4F6FA),
-                textSecondary: Color(hex: 0xB4BDCD),
-                textTertiary: Color(hex: 0x929DAE),
-                accent: Color(hex: 0x3475E8),
+                window: Color(hex: 0x13161B),
+                toolbar: Color(hex: 0x191D24),
+                sidebar: Color(hex: 0x161A20),
+                surface: Color(hex: 0x1D2129),
+                insetSurface: Color(hex: 0x242933),
+                control: Color(hex: 0x232833),
+                border: Color.white.opacity(0.10),
+                separator: Color.white.opacity(0.08),
+                textPrimary: Color(hex: 0xF2F5FA),
+                textSecondary: Color(hex: 0xA4AEBE),
+                textTertiary: Color(hex: 0x758094),
+                accent: Color(hex: 0x4C8BFF),
                 accentText: Color(hex: 0x91B8FF),
-                selected: Color(hex: 0x263C61),
-                success: Color(hex: 0x7CDCB3),
-                successSurface: Color(hex: 0x203C33),
-                warning: Color(hex: 0xF3C177),
-                warningSurface: Color(hex: 0x413324),
-                destructive: Color(hex: 0xFF9F9F),
-                destructiveSurface: Color(hex: 0x492A30),
-                focus: Color(hex: 0x91B8FF),
-                hover: Color(hex: 0x323C4B),
-                pressed: Color(hex: 0x3A4657),
-                disabled: Color(hex: 0x707A8B)
+                selected: Color(hex: 0x4C8BFF).opacity(0.20),
+                success: Color(hex: 0x34C785),
+                successSurface: Color(hex: 0x34C785).opacity(0.16),
+                warning: Color(hex: 0xF0A83C),
+                warningSurface: Color(hex: 0xF0A83C).opacity(0.15),
+                destructive: Color(hex: 0xF25C5C),
+                destructiveSurface: Color(hex: 0xF25C5C).opacity(0.15),
+                focus: Color(hex: 0x4C8BFF),
+                hover: Color(hex: 0x2D3442),
+                pressed: Color(hex: 0x363F50),
+                disabled: Color(hex: 0x677286)
             )
         default:
+            // Gallery Proofing Table
             FrameWorkPalette(
-                window: Color(hex: 0xEDF0F5),
-                toolbar: Color(hex: 0xE3E8F0),
-                sidebar: Color(hex: 0xE3E8F0),
+                window: Color(hex: 0xF1F4F8),
+                toolbar: Color(hex: 0xE8ECF3),
+                sidebar: Color(hex: 0xE6EBF2),
                 surface: Color(hex: 0xFFFFFF),
-                insetSurface: Color(hex: 0xF2F5F9),
-                control: Color(hex: 0xEAF0F7),
-                border: Color(hex: 0xC8D0DC),
-                separator: Color(hex: 0xC8D0DC),
-                textPrimary: Color(hex: 0x182536),
-                textSecondary: Color(hex: 0x4C6077),
-                textTertiary: Color(hex: 0x687A8F),
-                accent: Color(hex: 0x245DD8),
-                accentText: Color(hex: 0x2456AB),
-                selected: Color(hex: 0xDCE7FC),
-                success: Color(hex: 0x176848),
-                successSurface: Color(hex: 0xE1F2E8),
-                warning: Color(hex: 0x89510C),
-                warningSurface: Color(hex: 0xFFF0DC),
-                destructive: Color(hex: 0xAA2636),
-                destructiveSurface: Color(hex: 0xF8E5E8),
-                focus: Color(hex: 0x245DD8),
-                hover: Color(hex: 0xD6E0ED),
-                pressed: Color(hex: 0xC9D6E7),
-                disabled: Color(hex: 0x8996A6)
+                insetSurface: Color(hex: 0xF4F7FB),
+                control: Color(hex: 0xFFFFFF),
+                border: Color(hex: 0x0F172A).opacity(0.12),
+                separator: Color(hex: 0x0F172A).opacity(0.08),
+                textPrimary: Color(hex: 0x0F172A),
+                textSecondary: Color(hex: 0x475569),
+                textTertiary: Color(hex: 0x64748B),
+                accent: Color(hex: 0x2563EB),
+                accentText: Color(hex: 0x1D4ED8),
+                selected: Color(hex: 0x2563EB).opacity(0.12),
+                success: Color(hex: 0x127B4E),
+                successSurface: Color(hex: 0x127B4E).opacity(0.11),
+                warning: Color(hex: 0xC4760A),
+                warningSurface: Color(hex: 0xC4760A).opacity(0.12),
+                destructive: Color(hex: 0xC92A2A),
+                destructiveSurface: Color(hex: 0xC92A2A).opacity(0.10),
+                focus: Color(hex: 0x2563EB),
+                hover: Color(hex: 0xE2E8F0),
+                pressed: Color(hex: 0xCBD5E1),
+                disabled: Color(hex: 0x94A3B8)
             )
         }
     }
@@ -180,13 +182,20 @@ private struct FrameWorkButtonBody: View {
     @State private var isHovered = false
 
     private var background: Color {
-        guard isEnabled else { return palette.control.opacity(0.55) }
-        if configuration.isPressed { return palette.pressed }
-        if isHovered { return palette.hover }
+        guard isEnabled else { return palette.control.opacity(0.45) }
         switch role {
-        case .primary: return palette.accent
-        case .secondary: return palette.control
-        case .destructive: return palette.destructiveSurface
+        case .primary:
+            if configuration.isPressed { return palette.accent.opacity(0.82) }
+            if isHovered { return palette.accent.opacity(0.92) }
+            return palette.accent
+        case .secondary:
+            if configuration.isPressed { return palette.pressed }
+            if isHovered { return palette.hover }
+            return palette.control
+        case .destructive:
+            if configuration.isPressed { return palette.destructive.opacity(0.30) }
+            if isHovered { return palette.destructive.opacity(0.22) }
+            return palette.destructiveSurface
         }
     }
 
@@ -199,17 +208,26 @@ private struct FrameWorkButtonBody: View {
         }
     }
 
+    private var borderStroke: Color {
+        if hasFocus { return palette.focus }
+        guard isEnabled else { return palette.border.opacity(0.55) }
+        switch role {
+        case .primary: return .clear
+        case .secondary: return palette.border
+        case .destructive: return palette.destructive.opacity(0.45)
+        }
+    }
+
     var body: some View {
         configuration.label
             .font(FrameWorkTypography.secondary.weight(.semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, FrameWorkSpacing.medium)
-            .padding(.vertical, FrameWorkSpacing.small)
+            .padding(.vertical, 6)
             .background(background, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
             .overlay {
                 RoundedRectangle(cornerRadius: FrameWorkRadius.control)
-                    .strokeBorder(hasFocus ? palette.focus : palette.border.opacity(role == .primary ? 0 : 0.7),
-                                  lineWidth: hasFocus ? 2 : 1)
+                    .strokeBorder(borderStroke, lineWidth: hasFocus ? 2 : 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
             .onHover { isHovered = $0 }

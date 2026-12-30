@@ -21,6 +21,7 @@ struct KeywordPanelView: View {
     @AppStorage("buttonSize") private var sizeRaw = ButtonSize.medium.rawValue
     @AppStorage(AppDelegate.keepOnTopKey) private var keepOnTop = true
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.frameWorkPalette) private var palette
     @FocusState private var focusedDensity: Int?
 
     private var size: ButtonSize { ButtonSize(rawValue: sizeRaw) ?? .medium }
@@ -51,12 +52,22 @@ struct KeywordPanelView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(sections) { section in
-                        HStack {
-                            Text(section.title).font(.title3.bold())
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(section.title == "Recent" ? palette.warning : palette.success.opacity(0.85))
+                                .frame(width: 6, height: 6)
+                            Text(section.title.uppercased())
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Text("(\(section.keywords.count))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(palette.textTertiary)
+                            Spacer(minLength: 8)
                             if section.title == "Recent" {
-                                Button("Clear") { model.clearRecent() }
-                                    .buttonStyle(.link)
-                                    .font(.caption)
+                                Button("Clear Recent") { model.clearRecent() }
+                                    .buttonStyle(.plain)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.accentText)
                             }
                         }
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
