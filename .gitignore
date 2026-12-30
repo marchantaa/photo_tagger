@@ -11,3 +11,21 @@ relay.sh
 handoff.md
 *.bak
 run-task.sh
+
+# Local tooling and generated QA artifacts (preserved on disk)
+.agents/
+*.profraw
+*.zip
+**/Screenshots/
+QA/Phase01/Incidents/
+QA/Phase01/Final/MenuHierarchy/Final/RegressionChecks/
+QA/Phase02/**/Logs/
+QA/Phase02/Phase02G1/
+QA/Phase02/Phase02G1R2NativeQA/
+QA/Phase02/Phase02G2HostVerification/
+QA/Phase02/Phase02G2NativeQA/
+QA/Phase02/Phase02G2R1/
+QA/Phase02/Phase02G2R1HostVerification/
+QA/Phase02/Phase02G2R2/
+QA/Phase02/Phase02G2R2HostVerification/
+scripts/project-status/
