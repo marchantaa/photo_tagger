@@ -67,8 +67,6 @@ struct AppNavBar: View {
                 button(for: item)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Workspaces")
     }
 
     @ViewBuilder
@@ -95,6 +93,7 @@ struct AppNavBar: View {
         .help(item.isAvailable ? item.title : "\(item.title): coming later")
         .accessibilityLabel(item.title)
         .accessibilityValue(accessibilityValue(for: item, isSelected: isSelected))
+        .accessibilityHint("Switches to the \(item.title) workspace")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("workspaceNavigation.\(item.title)")
     }
