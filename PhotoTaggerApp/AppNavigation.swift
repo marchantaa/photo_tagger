@@ -56,17 +56,51 @@ enum AppSection: CaseIterable, Identifiable {
     }
 }
 
+struct AppBrandMark: View {
+    let compact: Bool
+    @Environment(\.frameWorkPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(palette.accent)
+                    .frame(width: 26, height: 26)
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            if !compact {
+                Text("Photo Tagger")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Photo Tagger")
+    }
+}
+
 struct AppNavBar: View {
     @Binding var selection: AppSection
     let compact: Bool
     var reviewReadyCount = 0
+    @Environment(\.frameWorkPalette) private var palette
 
     var body: some View {
-        HStack(spacing: FrameWorkSpacing.xSmall) {
+        HStack(spacing: 3) {
             ForEach(AppSection.visible) { item in
                 button(for: item)
             }
         }
+        .padding(4)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.06), radius: 4, x: 0, y: 1)
     }
 
     @ViewBuilder
@@ -75,18 +109,19 @@ struct AppNavBar: View {
         Button {
             selection = item
         } label: {
-            HStack(spacing: FrameWorkSpacing.small) {
+            HStack(spacing: 6) {
                 Image(systemName: item.symbol)
+                    .imageScale(.small)
                 if !compact || isSelected {
                     Text(item.title)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 if item == .review, reviewReadyCount > 0 {
-                    FrameWorkCountBadge(count: reviewReadyCount, isEmphasized: isSelected)
+                    FrameWorkCountBadge(count: reviewReadyCount, isEmphasized: isSelected, style: .amber)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(FrameWorkNavigationButtonStyle(isSelected: isSelected))
         .disabled(!item.isAvailable)

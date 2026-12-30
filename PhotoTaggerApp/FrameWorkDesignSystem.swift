@@ -240,17 +240,44 @@ struct FrameWorkNavigationButtonStyle: ButtonStyle {
     let isSelected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
+        FrameWorkNavigationButtonBody(
+            configuration: configuration,
+            palette: palette,
+            isSelected: isSelected
+        )
+    }
+}
+
+private struct FrameWorkNavigationButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let palette: FrameWorkPalette
+    let isSelected: Bool
+    @State private var isHovered = false
+
+    private var background: Color {
+        if isSelected {
+            return configuration.isPressed ? palette.accent.opacity(0.85) : palette.accent
+        }
+        if configuration.isPressed { return palette.pressed }
+        if isHovered { return palette.hover.opacity(0.7) }
+        return .clear
+    }
+
+    private var foreground: Color {
+        if isSelected { return .white }
+        return isHovered ? palette.textPrimary : palette.textSecondary
+    }
+
+    var body: some View {
         configuration.label
-            .font(.callout.weight(isSelected ? .semibold : .medium))
-            .foregroundStyle(isSelected ? palette.accentText : palette.textSecondary)
-            .padding(.horizontal, FrameWorkSpacing.medium)
-            .padding(.vertical, FrameWorkSpacing.small)
-            .background(
-                isSelected ? palette.selected : (configuration.isPressed ? palette.pressed : .clear),
-                in: RoundedRectangle(cornerRadius: FrameWorkRadius.control)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
-            .opacity(configuration.isPressed ? 0.88 : 1)
+            .font(.system(.callout, design: .default).weight(isSelected ? .semibold : .medium))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(background, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .onHover { isHovered = $0 }
+            .opacity(configuration.isPressed ? 0.90 : 1)
     }
 }
 
@@ -287,18 +314,38 @@ struct FrameWorkStatusIndicator: View {
 }
 
 struct FrameWorkCountBadge: View {
+    enum Style {
+        case standard
+        case amber
+    }
+
     let count: Int
     let isEmphasized: Bool
+    var style: Style = .standard
     @Environment(\.frameWorkPalette) private var palette
+
+    private var foreground: Color {
+        switch style {
+        case .amber: Color(hex: 0x1A1200)
+        case .standard: isEmphasized ? palette.accentText : palette.textSecondary
+        }
+    }
+
+    private var background: Color {
+        switch style {
+        case .amber: palette.warning
+        case .standard: isEmphasized ? palette.selected : palette.control
+        }
+    }
 
     var body: some View {
         Text(count.formatted())
             .font(.system(.caption2, design: .rounded).weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(isEmphasized ? palette.accentText : palette.textSecondary)
+            .foregroundStyle(foreground)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(isEmphasized ? palette.selected : palette.control, in: Capsule())
+            .background(background, in: Capsule())
             .accessibilityHidden(true)
     }
 }

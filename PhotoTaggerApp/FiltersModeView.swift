@@ -62,7 +62,7 @@ struct FiltersModeView: View {
                     }
                     if tier == .threePane {
                         HStack(alignment: .top, spacing: 16) {
-                            sidebar.frame(width: 200, alignment: .topLeading)
+                            sidebar.frame(width: 224, alignment: .topLeading)
                             Divider()
                             editor.frame(minWidth: 280, idealWidth: 360, maxWidth: 520, maxHeight: .infinity, alignment: .topLeading)
                             Divider()
@@ -366,36 +366,54 @@ struct FiltersModeView: View {
     private func previewContent(_ result: FilterPreviewResult) -> some View {
         switch result {
         case .success(let value):
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(value.matchCount.formatted()) of \(value.totalCount.formatted()) photos match")
-                    .font(.title3.weight(.semibold))
-                    .accessibilityIdentifier("filtersPreviewCount")
-                Text(filter.summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                if value.matchCount > 0 {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button {
-                            albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
-                                                        matchCount: value.matchCount,
-                                                        expression: filter)
-                        } label: {
-                            Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text("\(value.matchCount.formatted()) of \(value.totalCount.formatted()) photos match")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(palette.textPrimary)
+                                .accessibilityIdentifier("filtersPreviewCount")
+                            Text("Read-Only Preview")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.success)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(palette.successSurface, in: Capsule())
                         }
-                        .disabled(model.isCreatingAlbum)
-                        .accessibilityIdentifier("createAlbumButton")
-                        .help("Make a Photos album containing every matching photo. You confirm first.")
-
-                        Button {
-                            requestQueue(named: suggestedAlbumName, expression: filter)
-                        } label: {
-                            Label("Open in Tag Queue", systemImage: "tag")
-                        }
-                        .disabled(model.isCreatingAlbum)
-                        .accessibilityIdentifier("openTagQueueButton")
-                        .help("Create a new Photos album with these matches, then open Tag mode after confirmation.")
+                        Text("Query: \(filter.summary)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(palette.textSecondary)
+                            .textSelection(.enabled)
                     }
+                    Spacer(minLength: 8)
+                    if value.matchCount > 0 {
+                        HStack(spacing: 8) {
+                            Button {
+                                albumRequest = AlbumRequest(suggestedName: suggestedAlbumName,
+                                                            matchCount: value.matchCount,
+                                                            expression: filter)
+                            } label: {
+                                Label("Create Album in Photos…", systemImage: "rectangle.stack.badge.plus")
+                            }
+                            .buttonStyle(FrameWorkButtonStyle(role: .secondary))
+                            .disabled(model.isCreatingAlbum)
+                            .accessibilityIdentifier("createAlbumButton")
+                            .help("Make a Photos album containing every matching photo. You confirm first.")
+
+                            Button {
+                                requestQueue(named: suggestedAlbumName, expression: filter)
+                            } label: {
+                                Label("Open in Tag Queue", systemImage: "tag")
+                            }
+                            .buttonStyle(FrameWorkButtonStyle(role: .primary))
+                            .disabled(model.isCreatingAlbum)
+                            .accessibilityIdentifier("openTagQueueButton")
+                            .help("Create a new Photos album with these matches, then open Tag mode after confirmation.")
+                        }
+                    }
+                }
+                if value.matchCount > 0 {
                     photosNotRunningNote
                     sampleGrid(value)
                 } else {
@@ -582,6 +600,7 @@ private struct AppearanceProbe: View {
 
 /// One group of conditions with its operator. Groups nest by rendering child cards recursively.
 private struct FilterGroupCard: View {
+    @Environment(\.frameWorkPalette) private var palette
     @Binding var draft: FilterDraft
     let group: FilterDraft.Group
     let isRoot: Bool
@@ -644,9 +663,12 @@ private struct FilterGroupCard: View {
             .buttonStyle(.borderless)
             .font(.callout)
         }
-        .padding(10)
-        .background(.quaternary.opacity(isRoot ? 0.25 : 0.5), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(issues[group.id] == nil ? .clear : Color.orange))
+        .padding(12)
+        .background(isRoot ? palette.surface : palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(issues[group.id] == nil ? palette.border : palette.warning.opacity(0.5), lineWidth: 1)
+        }
     }
 
     private var operatorBinding: Binding<FilterDraft.GroupOperator> {
@@ -657,8 +679,9 @@ private struct FilterGroupCard: View {
     }
 }
 
-/// One "Has / Doesn't have <keyword>" row. A row with a problem gets an orange outline.
+/// One "Has / Doesn't have <keyword>" row.
 private struct FilterConditionRow: View {
+    @Environment(\.frameWorkPalette) private var palette
     @Binding var draft: FilterDraft
     let condition: FilterDraft.Condition
     let issues: [FilterExpression.Issue]
@@ -687,8 +710,11 @@ private struct FilterConditionRow: View {
         }
         .padding(8)
         .onGeometryChange(for: Bool.self) { $0.size.width < 420 } action: { compact = $0 }
-        .background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(issues.isEmpty ? .clear : Color.orange))
+        .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
     }
 
     private var conditionPicker: some View {

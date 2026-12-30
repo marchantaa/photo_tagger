@@ -149,9 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Self.current = self
         let p = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 900),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         p.title = "Photo Tagger"
+        p.titleVisibility = .hidden
+        p.titlebarAppearsTransparent = true
         p.delegate = self
         let keepOnTop = AppIsolationMode.preferences.object(forKey: Self.keepOnTopKey) as? Bool ?? true
         p.level = keepOnTop ? .floating : .normal

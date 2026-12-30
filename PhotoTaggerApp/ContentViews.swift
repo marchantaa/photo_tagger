@@ -64,6 +64,8 @@ struct ContentView: View {
         FrameWorkTheme(appearance: appearanceStore.preference) {
             VStack(spacing: 0) {
                 HStack(spacing: FrameWorkSpacing.medium) {
+                    AppBrandMark(compact: compact)
+                    Spacer(minLength: FrameWorkSpacing.small)
                     AppNavBar(
                         selection: $section,
                         compact: compact,
@@ -79,11 +81,15 @@ struct ContentView: View {
                         }
                     }
                     Spacer(minLength: FrameWorkSpacing.small)
-                    LibraryStatusSummary(model: model)
-                    AppAppearanceSelector(store: appearanceStore)
+                    HStack(spacing: FrameWorkSpacing.small) {
+                        LibraryStatusSummary(model: model)
+                        AppAppearanceSelector(store: appearanceStore)
+                    }
                 }
-                .padding(.horizontal, FrameWorkSpacing.medium)
-                .padding(.vertical, FrameWorkSpacing.small)
+                .padding(.leading, 78)
+                .padding(.trailing, FrameWorkSpacing.large)
+                .padding(.vertical, 8)
+                .frame(minHeight: 50)
                 .background { FrameWorkToolbarBackground() }
                 Divider()
 

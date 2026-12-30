@@ -30,7 +30,7 @@ final class Photo_TaggerUITests: XCTestCase {
         let apply = element("reviewApplyButton")
         let ready = await waitUntil { apply.exists && apply.isEnabled }
         XCTAssertTrue(ready, "Synthetic Review proposal never became eligible.\n\(app.debugDescription)")
-        XCTAssertTrue(text(of: apply).contains("Apply 1"), text(of: apply))
+        XCTAssertTrue(text(of: apply).contains("Apply All (1)"), text(of: apply))
         apply.click()
 
         let confirm = element("reviewConfirmApplyButton")
@@ -49,8 +49,11 @@ final class Photo_TaggerUITests: XCTestCase {
         let original = app.buttons.matching(NSPredicate(format: "label == %@", "Existing Review Probe Keyword")).firstMatch
         let originalRestored = await waitUntil { original.exists }
         XCTAssertTrue(originalRestored, "Undo did not restore the synthetic original keyword.\n\(app.debugDescription)")
-        XCTAssertFalse(app.buttons["Temporary Review Probe 20261230"].exists, app.debugDescription)
-        XCTAssertFalse(app.staticTexts["Temporary Review Probe 20261230"].exists, app.debugDescription)
+        let removed = await waitUntil(timeout: 6) {
+            !app.buttons["Temporary Review Probe 20261230"].exists
+                && !app.staticTexts["Temporary Review Probe 20261230"].exists
+        }
+        XCTAssertTrue(removed, "Undo did not remove Temporary Review Probe 20261230.\n\(app.debugDescription)")
     }
 
     func testBadLibraryPathShowsUnreadableLibraryState() async throws {
@@ -60,7 +63,7 @@ final class Photo_TaggerUITests: XCTestCase {
         try await requireText(title, contains: "Can't read the Photos library")
         let message = element("filtersEmptyStateMessage")
         XCTAssertTrue(message.exists)
-        XCTAssertTrue(text(of: message).contains("can't open database"), text(of: message))
+        XCTAssertTrue(text(of: message).contains("HOSTED_XCTEST_ISOLATION:LIBRARY_ACCESS_REJECTED"), text(of: message))
         XCTAssertTrue(element("filtersChooseLibraryButton").exists)
         XCTAssertFalse(element("filtersPreviewButton").isEnabled)
     }
@@ -77,7 +80,7 @@ final class Photo_TaggerUITests: XCTestCase {
     /// Also walks the album confirmation sheet end to end against the fake scripting seam.
     func testPhotosNotRunningNoteAndAlbumConfirmation() async throws {
         try await launch(scenario: "photosNotRunning")
-        try await require(staticText("Open Photos and select some photos."))
+        try await require(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR value == %@", "Open Photos and select some photos.", "Open Photos and select some photos.")).firstMatch)
 
         try await openFilters()
         let row = element("savedFilterRow.Football")
@@ -99,7 +102,8 @@ final class Photo_TaggerUITests: XCTestCase {
         try await require(nameField)
         XCTAssertEqual(nameField.value as? String, "Football")
         XCTAssertTrue(text(of: element("albumMatchCount")).contains("2 photo(s)"))
-        let warning = element("albumReplaceWarning")
+        let warning = element("albumNameStatus")
+        try await require(warning)
         let newAlbum = await waitUntil { self.text(of: warning).contains("A new album will be created.") }
         XCTAssertTrue(newAlbum, text(of: warning))
         XCTAssertTrue(element("albumCancelButton").exists)
@@ -171,12 +175,12 @@ final class Photo_TaggerUITests: XCTestCase {
         dark.click()
 
         let selector = element("appearanceToolbarMenu")
-        XCTAssertTrue(text(of: selector).contains("Dark"), text(of: selector))
+        try await requireText(selector, contains: "Dark")
         selector.click()
         let light = app.menuItems["Light"].firstMatch
         try await require(light)
         light.click()
-        XCTAssertTrue(text(of: selector).contains("Light"), text(of: selector))
+        try await requireText(selector, contains: "Light")
     }
 
     func testAllWorkspaceNavigationRemainsAvailable() async throws {
@@ -298,7 +302,7 @@ final class Photo_TaggerUITests: XCTestCase {
         let option = app.menuItems[appearance.capitalized].firstMatch
         try await require(option)
         option.click()
-        XCTAssertTrue(text(of: selector).contains(appearance.capitalized), text(of: selector))
+        try await requireText(selector, contains: appearance.capitalized)
     }
 
     private func element(_ identifier: String) -> XCUIElement {

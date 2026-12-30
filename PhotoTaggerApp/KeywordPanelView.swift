@@ -26,7 +26,13 @@ struct KeywordPanelView: View {
 
     private var size: ButtonSize { ButtonSize(rawValue: sizeRaw) ?? .medium }
     private var toolbarMode: TagToolbarMode { TagToolbarMode.resolve(width: toolbarWidth) }
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: size.minWidth), spacing: 8)] }
+    private var columns: [GridItem] {
+        let available = max(0, toolbarWidth - 24)
+        let maxColumns = size == .small ? 5 : 4
+        let fit = max(1, Int((available + 8) / (size.minWidth + 8)))
+        let count = min(maxColumns, fit)
+        return Array(repeating: GridItem(.flexible(minimum: size.minWidth), spacing: 8), count: count)
+    }
 
     private var sections: [KeywordSection] {
         let all = model.allKeywords
@@ -47,7 +53,6 @@ struct KeywordPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            currentTagsBar
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -134,7 +139,7 @@ struct KeywordPanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             actionToolbar
             selectionScope
-            if !toolbarMode.usesNewKeywordPopover && !newKeyword.isEmpty {
+            if collapsedPanes.contains(.categoryRail) && !toolbarMode.usesNewKeywordPopover && !newKeyword.isEmpty {
                 inlineKeywordActions
             }
         }
@@ -144,12 +149,13 @@ struct KeywordPanelView: View {
     private var selectionScope: some View {
         let scope = SelectionScopePresentation(state: model.selectionReadState, count: model.items.count)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(model.selectionReadState != .valid && !model.items.isEmpty
                      ? "Last confirmed · \(model.items.count) selected" : scope.title)
                     .font(.headline)
                     .accessibilityIdentifier("tagSelectionHeading")
                 Spacer(minLength: 0)
+                TagOperationStatus(model: model, compact: toolbarWidth < 540)
                 ForEach(collapsedPanes, id: \.self) { pane in
                     Button(pane.title) {
                         presentation = .requestingDrawer(pane, while: presentation)
@@ -162,12 +168,17 @@ struct KeywordPanelView: View {
                 }
             }
             Text("Tags apply to the entire valid Photos selection. Preview is local.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tagSelectionScope")
     }
@@ -180,7 +191,9 @@ struct KeywordPanelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
                     densityPicker(width: 90)
-                    newKeywordEntry(width: toolbarMode.newKeywordWidth, compact: false)
+                    if collapsedPanes.contains(.categoryRail) {
+                        newKeywordEntry(width: toolbarMode.newKeywordWidth, compact: false)
+                    }
                     undoControl(compact: true)
                     refreshControl(compact: true)
                     settingsMenu(compact: true)
@@ -192,11 +205,13 @@ struct KeywordPanelView: View {
             HStack(spacing: 6) {
                 searchField(width: toolbarMode.searchWidth)
                 densityPicker(width: toolbarMode == .wide ? 84 : (toolbarMode == .medium ? 80 : 72))
-                newKeywordControl
+                if collapsedPanes.contains(.categoryRail) {
+                    newKeywordControl
+                }
+                Spacer(minLength: 0)
                 undoControl(compact: !toolbarMode.usesTextActionLabels)
                 refreshControl(compact: !toolbarMode.usesTextActionLabels)
                 settingsMenu(compact: true)
-                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

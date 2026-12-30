@@ -173,31 +173,60 @@ struct IntelligenceModeView: View {
 
     private var previewPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(analyzedSelectionIDs.isEmpty ? "Photos selection" : "Analyzed photo")
-                .font(FrameWorkTypography.sectionTitle)
+            HStack {
+                Text(analyzedSelectionIDs.isEmpty ? "ANALYZED PHOTO" : "ANALYZED PHOTO")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textTertiary)
+                Spacer()
+                if let id = displayedID {
+                    Text(shortID(id))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(palette.textTertiary)
+                }
+            }
             let loupeBg = colorScheme == .dark
                 ? Color(red: 12.0 / 255, green: 14.0 / 255, blue: 18.0 / 255)
                 : Color(red: 25.0 / 255, green: 29.0 / 255, blue: 36.0 / 255)
-            Group {
-                if let id = displayedID, let image = previewImage(for: id) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel("Preview of selected photo")
-                } else {
-                    Image(systemName: "photo")
-                        .font(.largeTitle)
-                        .foregroundStyle(Color.white.opacity(0.45))
-                        .accessibilityLabel("Photo preview unavailable")
+            VStack(spacing: 0) {
+                Group {
+                    if let id = displayedID, let image = previewImage(for: id) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .accessibilityLabel("Preview of selected photo")
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.largeTitle)
+                            .foregroundStyle(Color.white.opacity(0.45))
+                            .accessibilityLabel("Photo preview unavailable")
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .frame(height: 260)
+                .background(loupeBg)
+
+                HStack(spacing: 8) {
+                    Text("Apple Vision + OCR")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer()
+                    Text("100% Local")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.success)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(palette.successSurface, in: Capsule())
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(palette.surface)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 280)
-            .background(loupeBg, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .clipShape(RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
             .overlay {
                 RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
                     .strokeBorder(palette.border, lineWidth: 1)
             }
+
             if previewIDs.count > 1 {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -208,7 +237,11 @@ struct IntelligenceModeView: View {
                                 Text("\(previewIDs.firstIndex(of: id)! + 1)")
                                     .font(.caption.monospacedDigit())
                                     .frame(width: 30, height: 26)
-                                    .background(id == displayedID ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+                                    .background(id == displayedID ? palette.selected : palette.insetSurface, in: RoundedRectangle(cornerRadius: 5))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 5)
+                                            .strokeBorder(id == displayedID ? palette.accent.opacity(0.55) : palette.border, lineWidth: 1)
+                                    }
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Photo \(previewIDs.firstIndex(of: id)! + 1)")
@@ -218,8 +251,79 @@ struct IntelligenceModeView: View {
                 }
                 Text("\(previewIDs.count) photos · Preview selection only")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
             }
+
+            analysisProvenanceCard
+        }
+    }
+
+    private var analysisProvenanceCard: some View {
+        let activeProposal = displayedID.flatMap { id in proposals.first(where: { $0.assetID == id }) }
+        let activeFailure = displayedID.flatMap { failures[$0] }
+        let statusText: String = {
+            if isAnalyzing { return "Analyzing…" }
+            if activeFailure != nil { return "Error" }
+            if activeProposal != nil { return "Observed" }
+            return "Ready"
+        }()
+        let statusColor: Color = {
+            if isAnalyzing { return palette.accentText }
+            if activeFailure != nil { return palette.destructive }
+            if activeProposal != nil { return palette.accentText }
+            return palette.textSecondary
+        }()
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Analysis Provenance")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text(statusText)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(statusColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(palette.insetSurface, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(palette.border, lineWidth: 1)
+                    }
+            }
+            Divider()
+            VStack(spacing: 5) {
+                provenanceRow("Asset", value: displayedID.map(shortID) ?? "—", monospaced: true)
+                provenanceRow(
+                    "Matched Tags",
+                    value: activeProposal.map { "\($0.keywordProposals.count) of \(model.allKeywords.count)" } ?? "— of \(model.allKeywords.count)"
+                )
+                provenanceRow(
+                    "Unmapped",
+                    value: activeProposal.map { "\($0.unmappedDetections.count) detections" } ?? "—",
+                    valueColor: (activeProposal?.unmappedDetections.count ?? 0) > 0 ? palette.warning : palette.textSecondary
+                )
+                provenanceRow("Photos Write", value: "None (Read-Only)", valueColor: palette.success)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private func provenanceRow(_ label: String, value: String, monospaced: Bool = false, valueColor: Color? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(palette.textTertiary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(monospaced ? .caption.monospaced() : .caption.weight(.medium))
+                .foregroundStyle(valueColor ?? palette.textPrimary)
+                .lineLimit(1)
         }
     }
 
@@ -399,33 +503,88 @@ private struct IntelligenceEvidenceFixtureProvider: RecognitionProvider {
 
 // MARK: - Result cards ------------------------------------------------------------
 
+private enum UnmappedFilter: String, CaseIterable, Identifiable {
+    case all
+    case ocrText
+    case handlesOrURLs
+
+    var id: Self { self }
+
+    func matches(_ det: RawDetection) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .ocrText:
+            let lower = det.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isHandleOrURL = lower.hasPrefix("@") || lower.contains("http") || lower.contains(".com") || lower.contains(".org") || lower.contains(".net") || lower.contains("www.")
+            let isOCR = (det.providerName ?? "").localizedCaseInsensitiveContains("ocr") || (det.providerID ?? "").localizedCaseInsensitiveContains("ocr")
+            return isOCR && !isHandleOrURL
+        case .handlesOrURLs:
+            let lower = det.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return lower.hasPrefix("@") || lower.contains("http") || lower.contains(".com") || lower.contains(".org") || lower.contains(".net") || lower.contains("www.")
+        }
+    }
+
+    func sourceTag(for det: RawDetection) -> String {
+        let lower = det.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("@") { return "Handle / OCR" }
+        if lower.contains("http") || lower.contains(".com") || lower.contains(".org") || lower.contains(".net") || lower.contains("www.") {
+            return "URL / OCR"
+        }
+        if (det.providerName ?? "").localizedCaseInsensitiveContains("ocr") || (det.providerID ?? "").localizedCaseInsensitiveContains("ocr") {
+            return "OCR Text"
+        }
+        return det.providerName ?? "Vision"
+    }
+}
+
 private struct ProposalCard: View {
     let proposal: PhotoAnalysisProposal
     let thumbnail: NSImage?
     let vocabulary: [String]
     var onMapAlias: ((String, String) -> Void)? = nil
     @Environment(\.frameWorkPalette) private var palette
+    @State private var unmappedFilter: UnmappedFilter = .all
+
+    private var filteredDetections: [RawDetection] {
+        proposal.unmappedDetections.filter { unmappedFilter.matches($0) }
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(shortID(proposal.assetID))
-                        .font(.caption.monospaced())
+        VStack(alignment: .leading, spacing: 14) {
+            // Card 1: Matched Photos Keywords
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Matched Photos Keywords")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("\(proposal.keywordProposals.count) on \(shortID(proposal.assetID))")
+                        .font(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(palette.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(palette.insetSurface, in: Capsule())
                     Spacer()
                     Text("Read-only analysis")
-                        .font(.caption2.weight(.medium))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(palette.success)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(palette.successSurface, in: Capsule())
                 }
 
                 if proposal.keywordProposals.isEmpty {
-                    Text("No existing Photos keywords matched.")
-                        .font(.callout)
+                    Text("Observed for \(shortID(proposal.assetID)): No existing Photos keywords matched. Map any detection below to an existing keyword or alias so future photos match automatically.")
+                        .font(.caption)
                         .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                .strokeBorder(palette.border, lineWidth: 1)
+                        }
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(proposal.keywordProposals) { item in
@@ -433,58 +592,155 @@ private struct ProposalCard: View {
                         }
                     }
                 }
+            }
+            .padding(14)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                    .strokeBorder(palette.border, lineWidth: 1)
+            }
 
-                if !proposal.unmappedDetections.isEmpty {
-                    DisclosureGroup("Not in your Photos keywords (\(proposal.unmappedDetections.count))") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(Array(proposal.unmappedDetections.prefix(12).enumerated()), id: \.offset) { _, det in
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(det.label)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(palette.textPrimary)
-                                        if let source = det.providerName {
-                                            Text(source)
+            // Card 2: Not in your Photos keywords (Tabular)
+            if !proposal.unmappedDetections.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Text("Not in your Photos keywords")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(palette.textPrimary)
+                        Text("\(proposal.unmappedDetections.count) detections")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.warning)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(palette.warningSurface, in: Capsule())
+                        Spacer(minLength: 8)
+                        HStack(spacing: 4) {
+                            filterPill(.all, title: "All (\(proposal.unmappedDetections.count))")
+                            filterPill(.ocrText, title: "OCR Text")
+                            filterPill(.handlesOrURLs, title: "Handles / URLs")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+
+                    Divider()
+
+                    // Column header row
+                    HStack(spacing: 10) {
+                        Text("RAW VISION / OCR DETECTION")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("SOURCE")
+                            .frame(width: 110, alignment: .trailing)
+                        Text("CONF.")
+                            .frame(width: 48, alignment: .trailing)
+                        Text("ACTION")
+                            .frame(width: 72, alignment: .trailing)
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.textTertiary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(palette.insetSurface.opacity(0.65))
+
+                    Divider()
+
+                    let shown = filteredDetections
+                    if shown.isEmpty {
+                        Text("No detections match this filter.")
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            .padding(14)
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(shown.prefix(40).enumerated()), id: \.offset) { index, det in
+                                HStack(spacing: 10) {
+                                    Text(det.label)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(palette.textPrimary)
+                                        .lineLimit(2)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(UnmappedFilter.all.sourceTag(for: det))
+                                        .font(.caption2)
+                                        .foregroundStyle(palette.textTertiary)
+                                        .lineLimit(1)
+                                        .frame(width: 110, alignment: .trailing)
+                                    Text(percent(det.confidence))
+                                        .font(.caption2.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(palette.success)
+                                        .frame(width: 48, alignment: .trailing)
+                                    Group {
+                                        if let onMapAlias, !vocabulary.isEmpty {
+                                            Menu("Map…") {
+                                                ForEach(vocabulary, id: \.self) { kw in
+                                                    Button(kw) {
+                                                        onMapAlias(det.label, kw)
+                                                    }
+                                                }
+                                            }
+                                            .menuStyle(.borderlessButton)
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(palette.control, in: RoundedRectangle(cornerRadius: 5))
+                                            .overlay {
+                                                RoundedRectangle(cornerRadius: 5)
+                                                    .strokeBorder(palette.border, lineWidth: 1)
+                                            }
+                                            .help("Teach Intelligence to map “\(det.label)” to an existing Photos keyword.")
+                                        } else {
+                                            Text("—")
                                                 .font(.caption2)
                                                 .foregroundStyle(palette.textTertiary)
                                         }
                                     }
-                                    Spacer()
-                                    Text(percent(det.confidence))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(palette.success)
-                                    if let onMapAlias, !vocabulary.isEmpty {
-                                        Menu("Map…") {
-                                            ForEach(vocabulary, id: \.self) { kw in
-                                                Button(kw) {
-                                                    onMapAlias(det.label, kw)
-                                                }
-                                            }
-                                        }
-                                        .menuStyle(.borderlessButton)
-                                        .fixedSize()
-                                        .font(.caption2.weight(.semibold))
-                                        .help("Teach Intelligence to map “\(det.label)” to an existing Photos keyword.")
-                                    }
+                                    .frame(width: 72, alignment: .trailing)
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: 6))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+
+                                if index < min(shown.count, 40) - 1 {
+                                    Divider()
+                                        .opacity(0.6)
+                                }
                             }
                         }
-                        .padding(.top, 4)
+                        if shown.count > 40 {
+                            Divider()
+                            Text("Showing first 40 of \(shown.count) detections.")
+                                .font(.caption2)
+                                .foregroundStyle(palette.textTertiary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                        }
                     }
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
                 }
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+                .overlay {
+                    RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                        .strokeBorder(palette.border, lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
             }
         }
-        .padding(12)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
-        .overlay {
-            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
-                .strokeBorder(palette.border, lineWidth: 1)
+    }
+
+    private func filterPill(_ option: UnmappedFilter, title: String) -> some View {
+        let isSelected = unmappedFilter == option
+        return Button {
+            unmappedFilter = option
+        } label: {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(isSelected ? Color.white : palette.textSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(isSelected ? palette.accent : palette.insetSurface, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(isSelected ? .clear : palette.border, lineWidth: 1)
+                }
         }
+        .buttonStyle(.plain)
     }
 }
 

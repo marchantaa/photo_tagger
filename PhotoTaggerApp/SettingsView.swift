@@ -2,20 +2,11 @@ import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case personalization = "Personalization"
+    case aliases = "Custom Aliases"
     case signals = "Learned Signals"
-    case aliases = "Keyword Aliases"
     case storage = "Storage & Reset"
 
     var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .personalization: "slider.horizontal.3"
-        case .signals: "chart.bar.xaxis"
-        case .aliases: "arrow.triangle.branch"
-        case .storage: "externaldrive"
-        }
-    }
 }
 
 struct SettingsView: View {
@@ -40,24 +31,35 @@ struct SettingsView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Settings").font(.title2.bold())
+            ScrollViewReader { proxy in
                 if geometry.size.width >= 720 {
-                    HStack(alignment: .top, spacing: 16) {
-                        sidebar.frame(width: 185)
+                    HStack(spacing: 0) {
+                        sidebar(scrollProxy: proxy)
+                            .frame(width: 215)
                         Divider()
-                        detail
+                        detail(scrollProxy: proxy)
                     }
                 } else {
-                    Picker("Settings section", selection: $section) {
-                        ForEach(SettingsSection.allCases) { Text($0.rawValue).tag($0) }
+                    VStack(spacing: 0) {
+                        HStack {
+                            Picker("Settings section", selection: $section) {
+                                ForEach(SettingsSection.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.menu)
+                            .onChange(of: section) { _, target in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    proxy.scrollTo(target, anchor: .top)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, FrameWorkSpacing.large)
+                        .padding(.vertical, FrameWorkSpacing.small)
+                        Divider()
+                        detail(scrollProxy: proxy)
                     }
-                    .pickerStyle(.menu)
-                    detail
                 }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onAppear { personalization.loadIfNeeded() }
         .confirmationDialog("Reset learned signals and aliases?", isPresented: $confirmingReset) {
@@ -82,166 +84,436 @@ struct SettingsView: View {
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(SettingsSection.allCases) { item in
-                Button {
-                    section = item
-                } label: {
-                    Label(item.rawValue, systemImage: item.icon)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(section == item ? Color.accentColor.opacity(0.16) : .clear,
-                                    in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(section == item ? "Selected" : "Not selected")
-            }
-            Spacer()
+    private func dotColor(for item: SettingsSection) -> Color {
+        switch item {
+        case .personalization: palette.accent
+        case .aliases: palette.success
+        case .signals: Color(red: 0.28, green: 0.65, blue: 0.72)
+        case .storage: palette.destructive
         }
     }
 
-    private var detail: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(section.rawValue).font(FrameWorkTypography.sectionTitle)
-                if let error = personalization.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                switch section {
-                case .personalization: personalizationControls
-                case .signals: signals
-                case .aliases: aliases
-                case .storage: storage
+    private func count(for item: SettingsSection) -> Int? {
+        switch item {
+        case .aliases: personalization.aliases.count
+        case .signals: personalization.signals.count
+        default: nil
+        }
+    }
+
+    private func sidebar(scrollProxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: FrameWorkSpacing.medium) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PREFERENCES")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(palette.textTertiary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+
+                ForEach(SettingsSection.allCases) { item in
+                    let isSelected = section == item
+                    Button {
+                        section = item
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            scrollProxy.scrollTo(item, anchor: .top)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(dotColor(for: item))
+                                .frame(width: 7, height: 7)
+                            Text(item.rawValue)
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? palette.accentText : palette.textPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if let itemCount = count(for: item) {
+                                FrameWorkCountBadge(count: itemCount, isEmphasized: isSelected)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(
+                            isSelected ? palette.selected : .clear,
+                            in: RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                .strokeBorder(isSelected ? palette.accent.opacity(0.42) : .clear, lineWidth: 1)
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("App-Owned Storage")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Text("Saved separately from your Photos library in Personalization.json.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                    .strokeBorder(palette.border, lineWidth: 1)
+            }
+            .help(personalization.storageDescription)
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.sidebar)
+    }
+
+    private func detail(scrollProxy _: ScrollViewProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Settings")
+                        .font(.title2.bold())
+                        .foregroundStyle(palette.textPrimary)
+                    Text("App-owned preferences and personalization stored separately from Photos (Personalization.json).")
+                        .font(FrameWorkTypography.secondary)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                .padding(.bottom, 2)
+
+                if let error = personalization.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(palette.warning)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.warningSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                                .strokeBorder(palette.warning.opacity(0.35), lineWidth: 1)
+                        }
+                }
+
+                personalizationCard
+                    .id(SettingsSection.personalization)
+
+                aliasesCard
+                    .id(SettingsSection.aliases)
+
+                signalsCard
+                    .id(SettingsSection.signals)
+
+                dangerZoneCard
+                    .id(SettingsSection.storage)
+            }
+            .frame(maxWidth: 780, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var personalizationControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Use learned signals and custom aliases", isOn: Binding(
-                get: { personalization.isEnabled },
-                set: { personalization.setEnabled($0) }
-            ))
-            .accessibilityIdentifier("personalizationToggle")
-            Text("Review decisions can adjust proposal scores by 8 percentage points per net decision, up to a 20-point boost or 25-point penalty. Aliases map detected labels to existing Photos keywords.")
-                .font(.callout).foregroundStyle(.secondary)
-            Text("Turning this off pauses both features and keeps their saved data.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("Inspect learned signals") { section = .signals }
-            Button("Inspect keyword aliases") { section = .aliases }
-        }
-    }
-
-    private var signals: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if personalization.signals.isEmpty {
-                Text("No signals learned yet. Applied Review decisions can create signals.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(personalization.signals) { signal in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        Text("\(signal.rawLabel) → \(signal.keyword)").font(.callout.weight(.medium))
-                        Spacer()
-                        Button("Remove", role: .destructive) { removal = .signal(signal.id); showingRemoval = true }
-                            .controlSize(.small)
+    private var personalizationCard: some View {
+        FrameWorkCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Learn from Review Center decisions & custom aliases")
+                            .font(FrameWorkTypography.sectionTitle)
+                            .foregroundStyle(palette.textPrimary)
+                        Text("When enabled, accepted/rejected Review decisions gently boost or penalize future proposals, and custom aliases map raw Vision/OCR labels to your existing Photos keywords. Disabling pauses both without deleting them.")
+                            .font(FrameWorkTypography.secondary)
+                            .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(signal.explanation).font(.caption).foregroundStyle(.secondary)
-                    SignalAdjustmentMeter(delta: signal.confidenceDelta)
+                    Spacer(minLength: 12)
+                    Toggle("Use learned signals and custom aliases", isOn: Binding(
+                        get: { personalization.isEnabled },
+                        set: { personalization.setEnabled($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.accent)
+                    .accessibilityLabel("Use learned signals and custom aliases")
+                    .accessibilityIdentifier("personalizationToggle")
                 }
-                .padding(10)
-                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+
+                HStack(spacing: 12) {
+                    policyMetricBox(
+                        title: "ACCEPTED DECISION BOOST",
+                        value: "+8% each · max +20%",
+                        accent: palette.success,
+                        status: personalization.isEnabled ? "Active" : "Paused",
+                        statusColor: personalization.isEnabled ? palette.success : palette.textSecondary,
+                        statusBackground: personalization.isEnabled ? palette.successSurface : palette.control
+                    )
+                    policyMetricBox(
+                        title: "REJECTED DECISION PENALTY",
+                        value: "−8% each · max −25%",
+                        accent: palette.warning,
+                        status: personalization.isEnabled ? "Active" : "Paused",
+                        statusColor: personalization.isEnabled ? palette.warning : palette.textSecondary,
+                        statusBackground: personalization.isEnabled ? palette.warningSurface : palette.control
+                    )
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var aliases: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if personalization.aliases.isEmpty {
-                Text("No custom aliases yet. Map an unmatched detection in Intelligence to teach an alias.")
-                    .font(.callout).foregroundStyle(.secondary)
+    private func policyMetricBox(
+        title: String,
+        value: String,
+        accent: Color,
+        status: String,
+        statusColor: Color,
+        statusBackground: Color
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.4)
+                    .foregroundStyle(palette.textTertiary)
+                Text(value)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(accent)
             }
-            ForEach(personalization.sortedAliases, id: \.rawLabel) { entry in
-                HStack(alignment: .top) {
-                    Text("\(entry.rawLabel) → \(entry.keyword)").font(.callout.weight(.medium))
+            Spacer(minLength: 8)
+            Text(status)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(statusColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(statusBackground, in: Capsule())
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                .strokeBorder(palette.border.opacity(0.8), lineWidth: 1)
+        }
+    }
+
+    private var aliasesCard: some View {
+        FrameWorkCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("Custom Keyword Aliases")
+                        .font(FrameWorkTypography.sectionTitle)
+                        .foregroundStyle(palette.textPrimary)
+                    FrameWorkCountBadge(count: personalization.aliases.count, isEmphasized: false)
                     Spacer()
-                    Button("Remove", role: .destructive) { removal = .alias(entry.rawLabel); showingRemoval = true }
-                        .controlSize(.small)
                 }
-                .padding(10)
-                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+
+                if personalization.aliases.isEmpty {
+                    Text("No custom aliases yet. Map an unmatched detection in Intelligence to teach an alias.")
+                        .font(FrameWorkTypography.secondary)
+                        .foregroundStyle(palette.textSecondary)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                .strokeBorder(palette.border.opacity(0.7), lineWidth: 1)
+                        }
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(personalization.sortedAliases, id: \.rawLabel) { entry in
+                            HStack(spacing: 10) {
+                                Text("\"\(entry.rawLabel)\"")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 5)
+                                            .strokeBorder(palette.border, lineWidth: 1)
+                                    }
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(palette.textTertiary)
+                                Text(entry.keyword)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(palette.accentText)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(palette.selected, in: Capsule())
+                                    .overlay {
+                                        Capsule().strokeBorder(palette.accent.opacity(0.3), lineWidth: 1)
+                                    }
+                                Spacer()
+                                deleteIconButton(accessibilityLabel: "Remove alias \(entry.rawLabel)") {
+                                    removal = .alias(entry.rawLabel)
+                                    showingRemoval = true
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                    .strokeBorder(palette.border.opacity(0.8), lineWidth: 1)
+                            }
+                        }
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var storage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            FrameWorkCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("App-Owned Storage", systemImage: "externaldrive")
+    private var signalsCard: some View {
+        FrameWorkCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("Learned Signals")
                         .font(FrameWorkTypography.sectionTitle)
-                    Label(personalization.storageDescription, systemImage: "doc.text")
-                        .font(.callout)
-                        .textSelection(.enabled)
-                    Text("Personalization is stored by Photo Tagger separately from your Photos library.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textPrimary)
+                    FrameWorkCountBadge(count: personalization.signals.count, isEmphasized: false)
+                    Spacer()
+                    Text("Meter scaled to +20% boost / −25% penalty")
+                        .font(FrameWorkTypography.caption)
+                        .foregroundStyle(palette.textTertiary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
 
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Danger Zone · Reset Learned Signals")
-                        .font(FrameWorkTypography.sectionTitle)
-                        .foregroundStyle(palette.destructive)
-                    Text("Remove \(personalization.signals.count) learned signals and \(personalization.aliases.count) custom aliases. Your Photos library and existing keywords are never affected.")
-                        .font(.callout).foregroundStyle(.secondary)
+                if personalization.signals.isEmpty {
+                    Text("No signals learned yet. Applied Review decisions can create signals.")
+                        .font(FrameWorkTypography.secondary)
+                        .foregroundStyle(palette.textSecondary)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                .strokeBorder(palette.border.opacity(0.7), lineWidth: 1)
+                        }
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(personalization.signals) { signal in
+                            HStack(spacing: 12) {
+                                Text("\"\(signal.rawLabel)\"")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 5)
+                                            .strokeBorder(palette.border, lineWidth: 1)
+                                    }
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(palette.textTertiary)
+                                Text(signal.keyword)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(signal.explanation)
+                                    .font(FrameWorkTypography.caption)
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                                SignalAdjustmentMeter(delta: signal.confidenceDelta)
+                                    .frame(width: 116)
+                                deleteIconButton(accessibilityLabel: "Remove learned signal \(signal.id)") {
+                                    removal = .signal(signal.id)
+                                    showingRemoval = true
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(palette.insetSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                                    .strokeBorder(palette.border.opacity(0.8), lineWidth: 1)
+                            }
+                        }
+                    }
                 }
-                Spacer(minLength: 12)
-                Button("Reset All…", role: .destructive) { confirmingReset = true }
-                    .buttonStyle(FrameWorkButtonStyle(role: .destructive))
-                    .disabled(personalization.signals.isEmpty && personalization.aliases.isEmpty)
-                    .accessibilityIdentifier("personalizationResetButton")
             }
-            .padding(FrameWorkSpacing.large)
-            .background(palette.destructiveSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
-            .overlay {
-                RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
-                    .strokeBorder(palette.destructive.opacity(0.42), lineWidth: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func deleteIconButton(accessibilityLabel: String, action: @escaping () -> Void) -> some View {
+        Button(role: .destructive, action: action) {
+            Image(systemName: "trash")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.destructive)
+                .frame(width: 28, height: 28)
+                .background(palette.destructiveSurface, in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(palette.destructive.opacity(0.32), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .help(accessibilityLabel)
+    }
+
+    private var dangerZoneCard: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Danger Zone · Reset Learned Signals")
+                    .font(FrameWorkTypography.sectionTitle)
+                    .foregroundStyle(palette.destructive)
+                Text("Permanently clears \(personalization.signals.count) learned signals and \(personalization.aliases.count) custom aliases in Personalization.json. Your Photos library and existing keywords are never affected.")
+                    .font(FrameWorkTypography.secondary)
+                    .foregroundStyle(palette.textSecondary)
             }
+            Spacer(minLength: 12)
+            Button("Reset All…", role: .destructive) { confirmingReset = true }
+                .buttonStyle(FrameWorkButtonStyle(role: .destructive))
+                .disabled(personalization.signals.isEmpty && personalization.aliases.isEmpty)
+                .accessibilityIdentifier("personalizationResetButton")
+        }
+        .padding(FrameWorkSpacing.large)
+        .background(palette.destructiveSurface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(palette.destructive.opacity(0.42), lineWidth: 1)
         }
     }
 }
 
 private struct SignalAdjustmentMeter: View {
     let delta: Double
+    @Environment(\.frameWorkPalette) private var palette
 
     private var percentage: Int { Int((delta * 100).rounded()) }
+    private var fillColor: Color { delta < 0 ? palette.warning : palette.success }
+    private var maxMagnitude: Double { delta < 0 ? 0.25 : 0.20 }
+    private var fraction: Double { min(1, max(0.06, abs(delta) / maxMagnitude)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(percentage > 0 ? "+\(percentage)% boost" : (percentage < 0 ? "\(percentage)% penalty" : "0%"))
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(fillColor)
             GeometryReader { geometry in
-                let half = geometry.size.width / 2
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.15)).frame(height: 6)
                     Capsule()
-                        .fill(delta < 0 ? Color.orange : Color.accentColor)
-                        .frame(width: half * min(1, abs(delta) / 0.25), height: 6)
-                        .offset(x: delta < 0 ? half * (1 - min(1, abs(delta) / 0.25)) : half)
-                    Rectangle().fill(Color.secondary).frame(width: 1, height: 10).offset(x: half)
+                        .fill(palette.border)
+                        .frame(height: 5)
+                    Capsule()
+                        .fill(fillColor)
+                        .frame(width: geometry.size.width * fraction, height: 5)
                 }
-                .frame(maxHeight: .infinity)
             }
-            .frame(height: 12)
-            Text(percentage > 0 ? "+\(percentage) points" : "\(percentage) points")
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .frame(height: 5)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Proposal score adjustment")

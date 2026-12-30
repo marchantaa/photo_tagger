@@ -269,7 +269,7 @@ struct TagWorkspaceView: View {
     }
 
     private func submitNewKeyword() {
-        guard presentation == .newKeyword, !keywordSubmitting,
+        guard !keywordSubmitting,
               NewKeywordInputPolicy.canSubmit(newKeyword),
               keywordIntent.matches(model.items, state: model.selectionReadState),
               let ids = keywordIntent.ids else { return }
@@ -360,10 +360,48 @@ struct TagWorkspaceView: View {
                     }
                 }
             }
+            Divider()
+            createKeywordRailSection
         }
         .padding(12)
         .background(palette.sidebar)
         .accessibilityIdentifier("tagCategoryRail")
+    }
+
+    private var createKeywordRailSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("CREATE KEYWORD")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textTertiary)
+                .padding(.horizontal, 2)
+            HStack(spacing: 6) {
+                TextField("New keyword", text: $newKeyword)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("New keyword")
+                    .accessibilityIdentifier("tagNewKeywordField")
+                    .focused($focusedElement, equals: .newKeywordField)
+                    .onSubmit(submitNewKeyword)
+                    .onChange(of: focusedElement) { _, focus in
+                        if focus == .newKeywordField && keywordIntent.ids == nil && newKeyword.isEmpty {
+                            keywordIntent.capture(model.items, state: model.selectionReadState)
+                        }
+                    }
+                Button("Add", action: submitNewKeyword)
+                    .buttonStyle(FrameWorkButtonStyle(role: .primary))
+                    .controlSize(.small)
+                    .accessibilityLabel("Add keyword")
+                    .accessibilityIdentifier("tagAddKeywordButton")
+                    .help("Add keyword to the library and current selection")
+                    .disabled(keywordSubmitting || !NewKeywordInputPolicy.canSubmit(newKeyword)
+                              || !keywordIntent.matches(model.items, state: model.selectionReadState))
+            }
+            if !newKeyword.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    keywordSelectionActions
+                }
+                .controlSize(.small)
+            }
+        }
     }
 
     private var selectionInspector: some View {
@@ -377,39 +415,45 @@ struct TagWorkspaceView: View {
                 .minimumScaleFactor(0.8)
             inspectorPreview
             Divider()
-            if model.selectionReadState != .valid && model.items.isEmpty {
-                Text("Selection is not confirmed.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else if model.items.isEmpty {
-                Text("Select photos in Photos to view and edit their keywords.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else if model.currentTags.isEmpty {
-                Text("No keywords yet").foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.currentTags) { tag in
-                            HStack(spacing: 6) {
-                                Text(tag.name).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                                Text("\(tag.count)/\(model.items.count)")
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                Button {
-                                    Task { await model.toggle(tag.name, forceRemove: true, returnToPhotos: true) }
-                                } label: {
-                                    Image(systemName: "minus.circle")
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(model.selectionReadState != .valid)
-                                .help("Remove \(tag.name) from selected photos")
-                                .accessibilityLabel("Remove \(tag.name) from selected photos")
-                            }
-                            .padding(.vertical, 3)
-                        }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("ON SELECTION")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.textTertiary)
+                    Spacer(minLength: 4)
+                    if !model.items.isEmpty {
+                        FrameWorkCountBadge(count: model.currentTags.count, isEmphasized: !model.currentTags.isEmpty)
                     }
+                }
+                if model.selectionReadState != .valid && model.items.isEmpty {
+                    Text("Selection is not confirmed.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if model.items.isEmpty {
+                    Text("Select photos in Photos to view and edit their keywords.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if model.currentTags.isEmpty {
+                    Text("No keywords yet")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        FlowLayout(spacing: 6) {
+                            ForEach(model.currentTags) { tag in
+                                TagChip(
+                                    name: tag.name,
+                                    count: tag.count,
+                                    total: model.items.count,
+                                    canRemove: model.selectionReadState == .valid
+                                ) {
+                                    Task { await model.toggle(tag.name, forceRemove: true, returnToPhotos: true) }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 190)
                 }
             }
             assetDetailsCard
-            KeywordUndoControl(model: model)
             Spacer(minLength: 0)
         }
         .padding(12)

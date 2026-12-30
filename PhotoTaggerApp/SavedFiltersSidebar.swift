@@ -8,6 +8,7 @@ import SwiftUI
 // rather than sheets or alerts, which behave unreliably in the non-activating panel.
 
 struct SavedFiltersSidebar: View {
+    @Environment(\.frameWorkPalette) private var palette
     let library: SavedFilterLibrary
     @Binding var draft: FilterDraft
     /// The library's keywords, or `nil` while the library hasn't loaded (then nothing is flagged).
@@ -34,33 +35,52 @@ struct SavedFiltersSidebar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             header
             notices
             list
             if let pendingLoadID, let target = library.filter(id: pendingLoadID) {
                 discardPrompt(loading: target)
             }
+            Spacer(minLength: 0)
+            localOnlyFooter
         }
         .onAppear { library.loadIfNeeded() }
+    }
+
+    private var localOnlyFooter: some View {
+        Text("Saved filters stay local and never alter albums until you explicitly click Create Album in Photos…")
+            .font(.caption2)
+            .foregroundStyle(palette.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.insetSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+            .overlay {
+                RoundedRectangle(cornerRadius: FrameWorkRadius.control)
+                    .strokeBorder(palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
     }
 
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("Saved").font(.title2.bold())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("SAVED FILTERS")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textTertiary)
                 if isDirty {
                     Circle()
-                        .fill(.orange)
+                        .fill(palette.warning)
                         .frame(width: 7, height: 7)
                         .help("Unsaved changes")
                         .accessibilityLabel("Unsaved changes")
                 }
                 Spacer()
+                FrameWorkCountBadge(count: library.filters.count, isEmphasized: !library.filters.isEmpty)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button { newFilter() } label: { Image(systemName: "plus") }
                     .help("New filter")
                     .accessibilityLabel("New filter")
@@ -295,35 +315,38 @@ struct SavedFiltersSidebar: View {
                     }
                     .accessibilityLabel("Filter name")
             } else {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     if isFav {
                         Image(systemName: "star.fill")
                             .font(.caption2)
-                            .foregroundStyle(.yellow)
+                            .foregroundStyle(palette.warning)
                             .accessibilityHidden(true)
                     }
                     Text(filter.name)
-                        .font(.callout.weight(isCurrent ? .semibold : .regular))
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(isCurrent ? palette.accentText : palette.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(filter.name)
                     if isCurrent && isDirty {
-                        Circle().fill(.orange).frame(width: 6, height: 6)
+                        Circle().fill(palette.warning).frame(width: 6, height: 6)
                             .accessibilityLabel("Unsaved changes")
                     }
                     Spacer(minLength: 0)
                     if !missing.isEmpty {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(palette.warning)
                             .help(missingHelp(missing))
                             .accessibilityLabel("Warning: " + missingHelp(missing))
                             .accessibilityIdentifier("savedFilterMissingKeywordWarning")
+                    } else if let count = filter.lastMatchCount {
+                        FrameWorkCountBadge(count: count, isEmphasized: isCurrent)
                     }
                 }
             }
             Text(filter.expression.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.caption.monospaced())
+                .foregroundStyle(palette.textSecondary)
                 .lineLimit(2)
                 .help(filter.expression.summary)
 
@@ -355,10 +378,13 @@ struct SavedFiltersSidebar: View {
                 .controlSize(.small)
             }
         }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 6)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isCurrent ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(isCurrent ? palette.selected : palette.surface, in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+        .overlay {
+            RoundedRectangle(cornerRadius: FrameWorkRadius.panel)
+                .strokeBorder(isCurrent ? palette.accent.opacity(0.45) : palette.border, lineWidth: 1)
+        }
         .contentShape(Rectangle())
         .onTapGesture { requestLoad(filter) }
         // Keyboard: with full keyboard access, Tab reaches the row and Return/Space loads it.

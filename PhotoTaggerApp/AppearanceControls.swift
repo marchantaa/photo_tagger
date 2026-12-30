@@ -41,8 +41,7 @@ struct AppAppearanceSelector: View {
         }
         .menuStyle(.borderlessButton)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Appearance")
-        .accessibilityValue(Text(store.preference.title))
+        .accessibilityLabel("Appearance: \(String(localized: store.preference.title))")
         .accessibilityIdentifier("appearanceToolbarMenu")
         .help("Application appearance: \(String(localized: store.preference.title))")
     }
@@ -96,12 +95,13 @@ struct LibraryStatusSummary: View {
                     .help("Reading the Photos library keyword list.")
             }
         }
-        .padding(.horizontal, FrameWorkSpacing.small)
-        .padding(.vertical, FrameWorkSpacing.small)
-        .background(palette.insetSurface, in: Capsule())
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(palette.surface, in: Capsule())
         .overlay {
-            Capsule().strokeBorder(palette.border.opacity(0.7), lineWidth: 1)
+            Capsule().strokeBorder(palette.border, lineWidth: 1)
         }
+        .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1)
     }
 }
 
