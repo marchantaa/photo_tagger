@@ -252,4 +252,31 @@ struct KeywordWriteReconciliationTests {
         #expect(!missing.diagnostics.isEmpty)
     }
 
+    @Test func librarySnapshotAppliesVerifiedWriteDeltasAndUndo() {
+        let initial = LibrarySnapshot(
+            counts: ["BYU": 10, "Sports - Football": 5, "PhotoTaggerOSATest": 0],
+            onlyCounts: ["BYU": 4, "Sports - Football": 1]
+        )
+        var applyResult = KeywordWriteResult()
+        applyResult.assets = ["A": .changed, "B": .alreadyDesired, "C": .uncertain]
+        applyResult.requests = [
+            "A": KeywordWriteRequest(id: "A", before: ["BYU"], after: ["BYU", "PhotoTaggerOSATest"]),
+            "B": KeywordWriteRequest(id: "B", before: [], after: ["Sports - Football"]),
+            "C": KeywordWriteRequest(id: "C", before: [], after: ["Sports - Football"]),
+        ]
+        let afterApply = initial.applyingVerifiedWrites(applyResult)
+        #expect(afterApply.counts["PhotoTaggerOSATest"] == 1)
+        #expect(afterApply.counts["BYU"] == 10)
+        #expect(afterApply.counts["Sports - Football"] == 5)
+        #expect(afterApply.onlyCounts["BYU"] == 3)
+
+        var undoResult = KeywordWriteResult()
+        undoResult.assets = ["A": .changed]
+        undoResult.requests = [
+            "A": KeywordWriteRequest(id: "A", before: ["BYU", "PhotoTaggerOSATest"], after: ["BYU"]),
+        ]
+        let afterUndo = afterApply.applyingVerifiedWrites(undoResult)
+        #expect(afterUndo == initial)
+    }
+
 }

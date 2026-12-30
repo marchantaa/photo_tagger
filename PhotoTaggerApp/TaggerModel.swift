@@ -117,6 +117,32 @@ struct UndoStep {
 struct LibrarySnapshot: Equatable, Sendable {
     var counts: [String: Int]        // keyword → number of photos
     var onlyCounts: [String: Int]    // keyword → photos whose ONLY keyword is this
+
+    /// Returns a snapshot adjusted for verified `.changed` writes so keyword tile counts
+    /// reflect Apply and Undo immediately before the coalesced SQLite refresh completes.
+    func applyingVerifiedWrites(_ result: KeywordWriteResult) -> LibrarySnapshot {
+        var next = self
+        for (id, outcome) in result.assets {
+            guard outcome == .changed, let request = result.requests[id] else { continue }
+            let before = Set(request.before)
+            let after = Set(request.after)
+            for kw in after.subtracting(before) {
+                next.counts[kw, default: 0] += 1
+            }
+            for kw in before.subtracting(after) {
+                if let existing = next.counts[kw] {
+                    next.counts[kw] = max(0, existing - 1)
+                }
+            }
+            if before.count == 1, let sole = before.first, let existing = next.onlyCounts[sole] {
+                next.onlyCounts[sole] = max(0, existing - 1)
+            }
+            if after.count == 1, let sole = after.first {
+                next.onlyCounts[sole, default: 0] += 1
+            }
+        }
+        return next
+    }
 }
 
 @MainActor
@@ -1159,6 +1185,10 @@ final class TaggerModel: ObservableObject {
         result.diagnostics = keywordReadDiagnostics
         lastKeywordWriteResult = result
         showVerifiedSelectionWrites(result)
+        if let current = library {
+            let updated = current.applyingVerifiedWrites(result)
+            if updated != current { library = updated }
+        }
         return result
     }
 
