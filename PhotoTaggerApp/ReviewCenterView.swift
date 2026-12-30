@@ -79,11 +79,11 @@ struct ReviewCenterView: View {
                     confirmationChanges = pendingChanges
                     showingConfirm = true
                 } label: {
-                    Label("Apply \(pendingChanges.count)", systemImage: "checkmark.circle")
+                    Label("Apply All (\(pendingChanges.count))", systemImage: "checkmark.circle")
                 }
                 .disabled(isApplying || showingConfirm || pendingChanges.isEmpty)
                 .accessibilityIdentifier("reviewApplyButton")
-                .help("Preview exact changes and confirm before writing to Photos.")
+                .help("Preview exact changes for all ready photos and confirm before writing to Photos.")
             }
         }
     }
@@ -229,13 +229,32 @@ struct ReviewCenterView: View {
         }
     }
 
+    private func queueSubtitle(for item: ReviewItem) -> String {
+        if case .pending = item.outcome {
+            if item.hasPendingChange {
+                let count = item.keywordsToAdd.count
+                return "+\(count) to apply"
+            }
+            if item.proposedKeywords.isEmpty {
+                return "No matches"
+            }
+            let existing = Set(item.currentKeywords)
+            if item.proposedKeywords.allSatisfy({ existing.contains($0.keyword) }) {
+                return "Already tagged"
+            }
+        }
+        return item.outcome.label
+    }
+
     private func queueButton(_ item: ReviewItem, index: Int) -> some View {
         Button {
             selectedAssetID = item.assetID
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Photo \(index + 1)").font(.callout.weight(.medium))
-                Text(item.outcome.label).font(.caption).foregroundStyle(.secondary)
+                Text(queueSubtitle(for: item))
+                    .font(.caption)
+                    .foregroundStyle(item.hasPendingChange ? .green : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
@@ -268,7 +287,23 @@ struct ReviewCenterView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 220)
                     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
-                    ReviewItemCard(item: item, store: store, isDisabled: isApplying || item.needsVerification)
+                    ReviewItemCard(
+                        item: item,
+                        store: store,
+                        isDisabled: isApplying || item.needsVerification,
+                        onApplyItem: {
+                            let singleChange = ReviewKeywordChange(
+                                assetID: item.assetID,
+                                before: item.currentKeywords,
+                                after: item.resultingKeywords,
+                                added: item.keywordsToAdd
+                            )
+                            guard !singleChange.added.isEmpty else { return }
+                            confirmationNotice = nil
+                            confirmationChanges = [singleChange]
+                            showingConfirm = true
+                        }
+                    )
                 }
             }
         }
@@ -279,7 +314,9 @@ struct ReviewCenterView: View {
 
     @MainActor
     private func applyPending(_ changes: [ReviewKeywordChange]) async {
-        guard store.matchesPendingChanges(changes) else {
+        let currentPending = store.buildPendingApplyChanges()
+        let stillValid = !changes.isEmpty && changes.allSatisfy { currentPending.contains($0) }
+        guard stillValid else {
             showingConfirm = false
             confirmationNotice = "The review changed. Check the updated changes before applying."
             return
@@ -301,6 +338,7 @@ private struct ReviewItemCard: View {
     let item: ReviewItem
     let store: ReviewBatchStore
     let isDisabled: Bool
+    var onApplyItem: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -320,12 +358,21 @@ private struct ReviewItemCard: View {
                     .disabled(isDisabled)
                 }
 
+                Text(item.currentKeywords.isEmpty
+                     ? "On photo now: None"
+                     : "On photo now: \(item.currentKeywords.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.joined(separator: ", "))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+
                 if item.proposedKeywords.isEmpty {
                     Text("No keyword proposals for this photo.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
+                    let existingKeywords = Set(item.currentKeywords)
                     ForEach(item.proposedKeywords) { kw in
+                        let isAlreadyOnPhoto = existingKeywords.contains(kw.keyword)
                         HStack(spacing: 6) {
                             Text(kw.keyword)
                                 .font(.callout.weight(kw.decision == .accepted ? .medium : .regular))
@@ -335,6 +382,15 @@ private struct ReviewItemCard: View {
                             Text("\(Int((kw.confidence * 100).rounded()))%")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
+
+                            if isAlreadyOnPhoto {
+                                Text("Already on photo")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(.quaternary.opacity(0.6), in: Capsule())
+                            }
 
                             if kw.level != .high {
                                 Image(systemName: "exclamationmark.triangle")
@@ -377,9 +433,20 @@ private struct ReviewItemCard: View {
                 }
 
                 if !item.keywordsToAdd.isEmpty {
-                    Text("Adds: \(item.keywordsToAdd.joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("Adds: \(item.keywordsToAdd.joined(separator: ", "))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if let onApplyItem, item.hasPendingChange {
+                            Button("Apply This Photo") {
+                                onApplyItem()
+                            }
+                            .controlSize(.small)
+                            .disabled(isDisabled)
+                            .accessibilityIdentifier("reviewApplySelectedPhotoButton")
+                        }
+                    }
                 }
 
                 if !item.proposedTitle.isEmpty {
