@@ -34,13 +34,12 @@ Evolve the existing macOS Photo Tagger into a safe, review-first assistant for o
 
 ## Current baseline
 
-- One Swift source file, `PhotoTaggerApp/PhotoTaggerApp.swift` (1,021 lines), contains app setup, model, AppleScript integration, SQLite reads, and SwiftUI views.
-- The app reads the Photos SQLite database with `SQLITE_OPEN_READONLY` to discover keywords, counts, and queue candidates.
-- It reads and writes selected-item keywords through AppleScript/Photos. Work queues create and populate ordinary Photos albums.
-- Existing capabilities include keyword grouping and counts, multi-photo selection tagging, recent keywords, a 20-action undo stack, one-keyword-only work queues, thumbnails, library selection, and a text keyword filter.
-- Not yet implemented: Boolean/grouped filters, image recognition, generated suggestions, review center, processing dashboard, title/caption workflows, and personalization.
-- Baseline commit: `8308e33` (`Baseline existing Photo Tagger app`).
-- Verification: the `Photo Tagger` scheme built successfully on 2026-12-26. No runtime walkthrough has been performed.
+- The native macOS SwiftUI app is organized into focused app, domain, Photos access, and view files. It now includes Tag, Filters, Intelligence, Review, Dashboard, and Settings.
+- The original product phases through Personalization are implemented. Phase 03 has scoped implementation and native verification records. Phase 09 integration covered all six workspaces in Light and Dark.
+- Phase 09 personal-use release acceptance was explicitly recorded. An installed v4/build 1 Apple Development signed app includes the selection polling cadence update. The installed executable hash is 2ad09f4f2bf421a6a7e237119556463d5e190cb406317fdd19cdce555cdac105, matching a retained Release candidate. The isolated polling regression passed 223 tests across 26 suites, and the clean Release build passed. Detailed evidence and limits are in MD/CURRENT_STATUS.md and QA/Phase09/.
+- Branch main and origin/main remain at e24838e, the Phase 03 commit. Subsequent Phase 04–09 work and the polling update are present in the local worktree and remain uncommitted. The worktree and index contain pre-existing user work that must be preserved.
+- The user reports the installed app is currently running smoothly. Live metadata write/Undo acceptance, representative multi-asset analysis accuracy, VoiceOver, automated UI tests, public distribution, and notarization remain deferred or unverified. Approximate live selection-detection and preview timings were recorded. Exact physical input-to-display latency and sub-frame flicker remain unmeasured. The polling fallback may delay change detection when input events are missed.
+
 
 ## Target architecture direction
 
@@ -67,19 +66,19 @@ Refactor in small, compiling steps. Keep responsibilities explicit and make Phot
 
 ## Delivery sequence
 
-1. **Foundation:** keep this plan current, establish the Git baseline, and confirm the existing build.
-2. **Architecture:** split the single source file into focused files without behavior changes. Build after each coherent extraction.
-3. **Smart Filters:** define filter semantics and add AND, OR, NOT, missing-keyword, and grouped rules over indexed Photos metadata.
-4. **Intelligence Engine:** evaluate privacy-preserving recognition options, map results to the authoritative vocabulary, and produce confidence-scored proposals.
-5. **Review Center:** add editable suggestions, batch approval, correction, skip, apply, and undo with per-item outcomes.
-6. **Dashboard:** expose work-set totals and processing states, including resumable pending reviews and actionable failures.
-7. **Personalization:** learn from corrections only with clear controls, explainable effects, and reset support.
+1. Foundation and architecture: complete.
+2. Smart Filters: implemented and verified within documented scope; album creation remains explicitly confirmed.
+3. Intelligence Engine: implemented with on-device Vision/OCR and vocabulary matching. Representative multi-asset accuracy remains unverified.
+4. Review Center: implemented with proposals and explicit apply controls. Live write/Undo acceptance remains deferred.
+5. Dashboard: implemented with work-set state and actions.
+6. Personalization: implemented with inspectable, app-owned learned signals and aliases.
+7. Phase 09 integration and personal-use acceptance: completed with documented limits. Polling cadence update installed; public distribution remains deferred.
 
-Each phase should preserve the prior phase's behavior, document user-visible changes, and build successfully before moving on. Add tests when the user requests testing or when a phase explicitly adopts a test plan.
+See MD/IMPLEMENTATION_ROADMAP.md for current phase status and MD/CURRENT_STATUS.md for the installed artifact and worktree state.
 
 ## Immediate next implementation phase
 
-After this foundation, prioritize Smart Filters for direct day-to-day value. Start with a filter expression model and documented truth-table semantics, then implement a preview/count before applying a filter to a work queue. Do not alter Photos metadata as a side effect of filtering.
+No new feature phase is currently defined. Preserve the accepted personal-use state and the existing dirty worktree. If further work is desired, first choose a new scope. Any follow-up to measure live selection latency should be separately scoped and should preserve the review-before-write safety boundary.
 
 ## Decisions to make during later phases
 

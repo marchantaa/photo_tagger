@@ -1,5 +1,15 @@
 # Phase 02 Tag Workspace — Product Decision Register
 
+## Phase 02G.2R2 corrective record (2026-12-29)
+
+- **F-R1-1:** Corrected statically with one `TagWorkspacePresentation` owner and a full Tag-workspace modal barrier. Native pointer, keyboard, accessibility and focus confirmation remains a required QA gate.
+- **Modal/drawer coordination:** New Keyword and either drawer are mutually exclusive. A drawer access interaction while New Keyword is open dismisses only; a later deliberate interaction may open the drawer. Existing saved visibility and widths remain authoritative.
+- **Submission eligibility:** Modal Add and Return use one predicate requiring a non-whitespace draft and a nonempty selection. Existing `addNewKeyword` semantics remain unchanged.
+- **NQA-02G2-06:** Closed per the accepted determination A. The shell pill follows the latest library snapshot, while the synthetic QA fixture snapshot is static. No count implementation change is authorized by this finding; production refresh behavior remains unverified.
+- **Phase boundary:** This correction does not grant architectural acceptance or authorize Phase 02G.3+.
+
+## Phase 02G.1 acceptance boundary (2026-12-28)
+
 ## Phase 02G.1 acceptance boundary (2026-12-28)
 
 R5 host gates and the single-digit `+2` native regression pass within their documented scope. NQA-10/NQA-02B are closed for this verified case; multi-digit overflow remains an approved 02G.3 deferral and is not natively passed. Earlier R3/R4 drawer safety evidence remains accepted within scope, but R5 did not document repeating targeted drawer pointer/keyboard/AX checks or its synthetic positive control. Final acceptance awaits that focused R5 verification. NQA-08 is human-reported PASS; NQA-09 is an approved low-severity overall-window deferral; V-003 investigation is required in 02G.5; direct AX activation remains unverified. No 02G.2/02G.3 implementation is authorized. Full matrix: `../QA/Phase02/PHASE_02G1_FINAL_ACCEPTANCE_RECONCILIATION.md`.

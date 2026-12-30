@@ -69,8 +69,25 @@ struct NativeQATests {
         #expect(preview.id == nil)
         preview.select("A", in: [a], state: .valid)
         preview.reconcile(items: [a], state: .incomplete)
+        #expect(preview.id == "A")
+        preview.reconcile(items: [], state: .invalid)
         #expect(preview.id == nil)
         #expect(model.hostedMetadataAttempts == 0)
+    }
+
+    @Test
+    func selectionIdentityDisplaysChangesImmediatelyAndRetainsTransientEmptyReads() {
+        var stability = SelectionIdentityStabilizer()
+        let a: Set<String> = ["A"]
+        let b: Set<String> = ["B"]
+        let start = Date(timeIntervalSince1970: 100)
+        let initial = stability.accepts(a, replacing: [])
+        let changed = stability.accepts(b, replacing: a)
+        let empty = stability.accepts([], replacing: b, now: start)
+        let shortEmpty = stability.accepts([], replacing: b, now: start.addingTimeInterval(0.1))
+        let confirmedEmpty = stability.accepts([], replacing: b, now: start.addingTimeInterval(0.3))
+        #expect(initial && changed && confirmedEmpty)
+        #expect(!empty && !shortEmpty)
     }
 
     @Test
@@ -262,6 +279,28 @@ struct NativeQATests {
         #expect(model.selectionReadState == .valid)
         #expect(model.canUndoKeywordOperation)
         withExtendedLifetime((stateSubscription, busySubscription)) {}
+    }
+
+    @Test
+    func keywordTogglesKeepConfirmedSelectionAndThumbnailsStable() async {
+        let model = TaggerModel(hostedItems: [
+            SelectedItem(id: "A", keywords: [], filename: "A.jpg"),
+            SelectedItem(id: "B", keywords: [], filename: "B.jpg")
+        ])
+        await model.forceRefresh()
+        var states: [SelectionReadState] = []
+        var thumbnails: [[String]] = []
+        let stateSubscription = model.$selectionReadState.dropFirst().sink { states.append($0) }
+        let thumbnailSubscription = model.$selectionThumbnails.dropFirst().sink { thumbnails.append($0.map(\.id)) }
+        await model.toggle("Test")
+        #expect(model.state(of: "Test") == .all)
+        #expect(model.recent.first == "Test")
+        await model.toggle("Test")
+        #expect(model.state(of: "Test") == .none)
+        #expect(states.isEmpty)
+        #expect(thumbnails.isEmpty)
+        #expect(model.selectionThumbnails.map(\.id) == ["A", "B"])
+        withExtendedLifetime((stateSubscription, thumbnailSubscription)) {}
     }
 
     @Test

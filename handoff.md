@@ -1,3 +1,97 @@
+# Current checkpoint — Phase 02G.5 accepted (2026-12-29)
+
+Phase 02G.5 release readiness was approved with documented deferrals. Source and tests were committed as `ef08b8d` on main and published to `origin/main`. This is checkpoint approval, not final application release or distribution.
+
+- Debug test build and Release build passed. Focused 49/49 and applicable regression 204/204 passed; the documented saved-filter location test and automated UI tests were excluded.
+- Isolated recovery confirmation and read-only reconciliation passed. Release legacy UI-test routing is blocked by source and detection tests.
+- Visual sign-off covered Light/Dark and Increased Contrast. The system setting was restored. VoiceOver remains deferred.
+- One live photo's temporary keyword add and app Undo passed with independent restoration readback. The temporary keyword remains in Photos vocabulary with zero associated photos.
+- Remaining deferrals include narrow drawer pointer/focus checks, exhaustive custom widths, multi-digit overflow, direct AX activation, window restoration, cross-process journal locking and live large-selection/concurrent-change behavior.
+
+Phase 03 Filters engineering preflight is recorded in `QA/Phase03/PHASE_03_FILTERS_ENGINEERING_PREFLIGHT.md`. Design and album-action policy require approval before implementation. Earlier relay entries below are historical.
+
+## Human Receipt
+
+- Status: `READY_TO_COMMIT` — documentation reconciliation and Phase 03 preflight are ready for review. No staging, commit or push was performed for these documents.
+
+# Latest relay — Phase 02G.2R2 HV2 Reconciliation and Clean Artifact (2026-12-29)
+
+- Git remote: `origin` → `https://github.com/marchantaa/photo_tagger.git` (fetch and push); this is Andy's repository. No commit or publish performed.
+- Status: `BLOCKED_HUMAN` — **NATIVE QA STILL WITHHELD pending ChatGPT adjudication.** No acceptance declared; 02G.3+ unauthorized. Addendum: `QA/Phase02/Phase02G2R2HostVerification/Independent_ClaudeHV2_20261229/HV2_RECONCILIATION_AND_ARTIFACT_REPORT.md` (original HV2 report preserved).
+- V-HV2-01: hosted unit-test run was NOT isolated (no launch arguments; `TEST_HOST` = the app). Unified log shows a read-only Photos.sqlite query (`Z_1KEYWORDS`) by the test host; no osascript/write evidence; writes prevented by construction only. Same scheme/project config as every prior hosted run. Do not rerun hosted tests without an isolation mitigation.
+- V-HV2-02 / clean Debug artifact: `/Users/andymarchant/Library/Developer/Xcode/DerivedData-PT-02G2R2-HV2R-CLEAN-002506/Build/Products/Debug/Photo Tagger.app` (built 00:25 MST; v4/1; launcher SHA-256 `6fbc433f…b27f`, debug dylib `f8bc9eca…1a29e`, Info.plist `e3bc4294…df21`; no test plugin). Full hashes and launch command in the addendum. Not launched or installed.
+- xcresult reconciles exactly: 165 functions / 22 suites / 274 expanded cases passed, 0 failed/skipped/not-run; 12 UI identifiers excluded. Release executable Native QA functionality absent (naming residue only); V-003 deferred to 02G.5.
+- H-1: pre-existing live-selection write target (baseline `toggle`/`addNewKeyword` identical), exposure widened by the modal; a pending submission can silently retarget. Fix overlaps AD-02-03/AD-02-01 (02G.4a); options in addendum. O-1: R2 moved drawer state to `ContentView`, so a drawer survives navigation (baseline cleared it). H-2/H-4 accepted; H-3 side-effect free.
+- Process: PID 14124 (older isolated instance from `PhotoTagger-02G2-ClaudeHV-20261228`, started 2026-12-28 22:57:48) still running, shares bundle id, defaults suite and recorder file with the clean artifact; quit requires separate authorization. Gemini identification instructions are in the addendum.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — adjudicate V-HV2-01, H-1 and O-1; authorize quitting PID 14124 before native QA. No source/test change, app launch or install, unit/UI test run, real Photos operation, preference mutation, staging, commit or push occurred. Git index empty.
+
+---
+
+# Latest relay — Phase 02G.2R2 workspace-level modal safety (2026-12-29)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2R2 — READY FOR INDEPENDENT HOST VERIFICATION**. F-R1-1 has a static architectural correction: `ContentView` owns a single presentation state and the Tag workspace blocks/hides every background pane, toolbar control, divider and drawer access while New Keyword is open. Shared navigation clicks/commands are consumed as dismiss-only transitions. Drawer and modal are mutually exclusive; Add and Return share eligibility.
+- Host Debug and Release build pass. Full unit-only test target: 165 functions / 22 suites / 274 expanded cases pass, 0 failures/skips; 12 suspended UI identifiers excluded. Release Native QA exclusion passes. Exact commands, warnings, artifact hashes and required matrix are in `QA/Phase02/Phase02G2R2/PHASE_02G2R2_IMPLEMENTATION_REPORT.md`.
+- NQA-02G2-06 is closed as a static fixture limitation per the accepted determination. No app was launched, no Photos operation or normal preference mutation occurred, and no UI test was run. Architectural acceptance is not claimed; 02G.3+ remains unauthorized.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — independent native interaction, focus, accessibility and visual review remains required. No staging, commit or push.
+
+---
+
+# Latest relay — Phase 02G.2R1 targeted corrections (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2R1 — READY FOR INDEPENDENT HOST VERIFICATION**. Corrections cover popover click-through, focus/submission/tier transitions, Light appearance foregrounds, compact plus sizing, and singular/plural accessibility count grammar. The top-shell count remains intentionally tied to the latest library snapshot; the static synthetic fixture does not optimistically add to that snapshot.
+- Host gates: Debug and Release build pass; 163 unit functions / 22 suites / 272 expanded cases pass; Release Native QA feature exclusion passes. No UI tests were run.
+- Report, exact artifact identity, logs, root cause, limitations, preserved behavior and targeted matrix: `QA/Phase02/Phase02G2R1/PHASE_02G2R1_IMPLEMENTATION_REPORT.md`.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — independent host verification and focused native event-routing, focus, Light/Dark, sizing, accessibility and drawer regression are required. No architectural acceptance is declared; no commit or push.
+
+---
+
+# Latest relay — Phase 02G.2 Independent Host Verification (2026-12-28)
+
+- Status: `NEEDS_QA` — **PHASE 02G.2 — READY FOR INDEPENDENT NATIVE QA**. Claude independent Debug/Release builds pass (exit 0, 0 errors); full unit suite passes by xcresult: 158 functions / 22 suites / 267 expanded cases, 0 failed/skipped/not-run; 12 UI identifiers excluded. Release excludes all Debug-only Native QA features. Architectural acceptance NOT declared.
+- Finding F-1 (not corrected): adaptive toolbar tier keys off center-column width, not window width; default panes make a 1280 pt window use the compact popover tier. Needs ChatGPT/Andy interpretation and native tier mapping.
+- Authoritative Debug app: `/Users/andymarchant/Library/Developer/Xcode/DerivedData/PhotoTagger-02G2-ClaudeHV-20261228/Debug/Build/Products/Debug/Photo Tagger.app` (launcher SHA-256 `6a658097…b452`, dylib `91115975…dfee9`, Info.plist `e3bc4294…df21`). Full identity, launch command, matrix additions: `QA/Phase02/Phase02G2HostVerification/Independent_ClaudeHV_20261228/PHASE_02G2_INDEPENDENT_HOST_VERIFICATION_REPORT.md`.
+
+## Human Receipt
+
+- Status: `NEEDS_QA` — assign isolated native QA to the artifact above; decide F-1. No source change, launch, Photos operation, UI test, stage, commit or push. 02G.3+ unauthorized.
+
+---
+
+# Latest relay — Phase 02G.2 implementation and host verification (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2 — READY FOR INDEPENDENT HOST VERIFICATION**. Implementation and host build/unit gates pass; independent isolated native visual/accessibility QA remains required. Architectural acceptance is not claimed.
+- Repository: `main`, baseline HEAD `31cdb6b428bfc1bc3b5eb0d8d80f47c4866f81aa`, version/build `4 / 1`; index was empty at start. Existing untracked artifacts and previous handoffs are preserved.
+- Report: `QA/Phase02/PHASE_02G2_IMPLEMENTATION_REPORT_20261228.md`. Final host gates: Debug/Release pass, 158 unit functions / 22 suites / 267 expanded cases pass, 0 failures/skips/not-run; 12 UI identifiers excluded. Release Native QA exclusion pass.
+- Exact isolated Debug app path, hashes, launch command (not run), focused Native QA matrix, source inventory, and logs are in the report and `QA/Phase02/Phase02G2HostVerification/`. No 02G.3+ implementation authorized.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — assign independent isolated Native QA and review the compact New Keyword popover. No app was installed/launched; no real Photos operations or automated UI tests occurred. No commit or push.
+
+---
+
+# Latest relay — Phase 02G.2 engineering preflight (2026-12-28)
+
+- Status: `NEEDS_CODING` — **PHASE 02G.2 — READY FOR IMPLEMENTATION AUTHORIZATION**. The bounded preflight is complete; ChatGPT has not yet authorized source implementation.
+- Repository checkpoint: `main`, accepted HEAD `31cdb6b428bfc1bc3b5eb0d8d80f47c4866f81aa`, version/build `4 / 1`; initial index empty and tracked tree clean. Existing untracked artifacts were preserved.
+- Report: `QA/Phase02/PHASE_02G2_KEYWORD_PRESENTATION_PREFLIGHT_20261228.md`. It records existing tile/state/toolbar behavior, refined-design gaps, proposed files and sequence, preservation contracts, focused tests, native acceptance matrix, risks, scope boundaries and deferrals.
+- No source or test modifications, build, install, automated UI tests, Photos operation, preference mutation, version change, stage, commit, push, deletion or artifact movement. Previous handoff entries remain unchanged below.
+
+## Human Receipt
+
+- Status: `NEEDS_CODING` — review the Phase 02G.2 preflight and explicitly authorize implementation before source work begins. Andy visual acceptance remains required for the final native tile/toolbar presentation.
+
+---
+
 # Latest relay — Phase 02G.1 accepted checkpoint (2026-12-28)
 
 - Status: `READY_TO_COMMIT` — **PHASE 02G.1 — ACCEPTED — PASS WITH DEFERRALS**, architectural acceptance attributed to ChatGPT.
@@ -397,3 +491,20 @@ See `QA/PHASE_01_FINAL_ACCEPTANCE.md` for the single current verdict. Andy accep
 ### Human Receipt
 
 - Status: `BLOCKED_HUMAN` — assign native QA to the verified Debug app. Index empty.
+
+## Latest relay — Phase 02G.2R1 Independent Host Verification (2026-12-28)
+
+- Status: `NEEDS_QA` — host gates pass (Debug/Release exit 0; 163 functions / 22 suites / 272 expanded cases pass; Release excludes native QA). Independent native QA required. No acceptance; 02G.3+ unauthorized; index empty.
+- Static finding F-R1-1 for ChatGPT adjudication: the New Keyword modal scrim is panel-scoped, so the inspector chip-remove (metadata write), category rail, dividers and drawer access bar stay live while the modal is open. NQA-02G2-01 remains open pending native QA. NQA-02G2-06 determined A (synthetic fixture limitation), pending adjudication.
+- Report and verified Debug app identity/hashes/launch command: `QA/Phase02/Phase02G2R1HostVerification/Independent_ClaudeHV_20261228/PHASE_02G2R1_INDEPENDENT_HOST_VERIFICATION_REPORT.md`.
+
+### Human Receipt
+
+- Status: `NEEDS_QA` — assign native QA to the verified Debug app with the report's additions (outside-region clicks while the modal is open). Index empty.
+
+## Phase 02G.2R2 — Independent Host Verification (Claude, 2026-12-29)
+- Disposition: PHASE 02G.2R2 — READY FOR INDEPENDENT NATIVE QA (no acceptance declared; 02G.3+ unauthorized).
+- Debug/Release builds exit 0; 165 unit functions / 22 suites / 274 cases pass (xcresult); Release has 0 Native QA strings.
+- Observations: O-1 stale drawer presentation survives section navigation (≤700 pt); O-2 focus timing native-only; O-3 secondary-text/outline contrast not addressed (nominal ~2.8–3.9:1); O-4 log lacks final TEST SUCCEEDED line.
+- New authoritative Debug artifact hashes and full report: QA/Phase02/Phase02G2R2HostVerification/Independent_ClaudeHV_20261229/PHASE_02G2R2_INDEPENDENT_HOST_VERIFICATION_REPORT.md
+- No staging, commit or push performed.

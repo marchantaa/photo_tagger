@@ -94,6 +94,16 @@ struct ReviewCenterTests {
     }
 
 
+    @Test func confirmationMustMatchCurrentDecisions() {
+        let store = ReviewBatchStore()
+        store.loadProposals(sampleProposals(), currentItems: [SelectedItem(id: "ASSET-1", keywords: ["Existing"])])
+        let confirmed = store.buildPendingApplyChanges()
+        #expect(store.matchesPendingChanges(confirmed))
+        store.setKeywordDecision(assetID: "ASSET-1", keyword: "Sports - Football", decision: .accepted)
+        #expect(!store.matchesPendingChanges(confirmed))
+        #expect(!store.matchesPendingChanges([]))
+    }
+
     @Test func uncertainCardsRejectBulkAndIndividualDecisionChanges() {
         let store = ReviewBatchStore()
         store.loadProposals(sampleProposals(), currentItems: [])

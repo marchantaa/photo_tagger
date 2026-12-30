@@ -77,6 +77,35 @@ enum PhotosAutomation {
         return "Photos error: " + err
     }
 
+    /// Lightweight identity read for preview only. Keyword writes still require
+    /// the complete, freshly checked selection and metadata.
+    static let readSelectionIDsScript = #"""
+    if application "Photos" is not running then return "PHOTOS_NOT_RUNNING"
+    tell application "Photos" to set sel to selection
+    set out to ((count of sel) as text) & (character id 30)
+    repeat with mi in sel
+        try
+            tell application "Photos" to set theId to id of (contents of mi)
+            set out to out & theId & (character id 30)
+        on error
+            return ""
+        end try
+    end repeat
+    return out
+    """#
+
+    static func parseSelectionIDs(_ raw: String) -> [String]? {
+        // osascript appends a newline after the final record separator.
+        var output = raw
+        while output.hasSuffix("\r\n") || output.hasSuffix("\n") || output.hasSuffix("\r") { output.removeLast() }
+        let parts = output.split(separator: "\u{1E}", omittingEmptySubsequences: false)
+        guard let count = parts.first.flatMap({ Int($0) }), count >= 0,
+              parts.count == count + 2, parts.last?.isEmpty == true else { return nil }
+        let ids = parts.dropFirst().dropLast().map(String.init)
+        guard ids.allSatisfy({ !$0.isEmpty }), Set(ids).count == count else { return nil }
+        return ids
+    }
+
     /// Returns each selected item as: id <US> kw <US> kw ... <RS>
     /// Handles the album-selection bug by re-pointing items at their library ID.
     static let readSelectionScript = #"""
@@ -97,6 +126,7 @@ enum PhotosAutomation {
 
     set RS to character id 30
     set US to character id 31
+    if application "Photos" is not running then return "PHOTOS_NOT_RUNNING"
     tell application "Photos" to set sel to selection
     set out to ""
     repeat with mi in sel

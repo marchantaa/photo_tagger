@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import OSLog
 
 // MARK: - Model ---------------------------------------------------------------
 
@@ -26,8 +27,76 @@ struct LocalSelectionPreview: Equatable {
     }
 
     mutating func reconcile(items: [SelectedItem], state: SelectionReadState) {
-        guard state != .refreshing else { return }
-        if state != .valid || !items.contains(where: { $0.id == id }) { id = nil }
+        // A failed read can retain the last confirmed display. Keep its preview
+        // until a confirmed selection removes it or the display is cleared.
+        if state != .valid && !items.isEmpty { return }
+        if !items.contains(where: { $0.id == id }) { id = nil }
+    }
+}
+
+/// Display nonempty selections immediately. Briefly retain the previous preview
+/// for transient empty reads while Photos changes focus.
+struct SelectionIdentityStabilizer {
+    private var emptySince: Date?
+    private(set) var retrySoon = false
+
+    mutating func accepts(_ ids: Set<String>, replacing current: Set<String>, now: Date = Date()) -> Bool {
+        retrySoon = false
+        guard ids.isEmpty, !current.isEmpty else { reset(); return true }
+        if let emptySince, now.timeIntervalSince(emptySince) >= 0.25 {
+            reset()
+            return true
+        }
+        if emptySince == nil { emptySince = now }
+        retrySoon = true
+        return false
+    }
+
+    mutating func reset() {
+        emptySince = nil
+        retrySoon = false
+    }
+}
+
+/// Reduce repeated Photos reads after an unchanged selection. Input events and
+/// selection changes restore the fast cadence. The cap also covers missed events.
+nonisolated struct SelectionPollCadence {
+    private var idlePolls = 0
+
+    mutating func delay(live: Bool, activity: Bool, retrySoon: Bool, fallback: TimeInterval) -> TimeInterval {
+        if retrySoon { idlePolls = 0; return 0.15 }
+        guard live else { idlePolls = 0; return fallback }
+        if activity { idlePolls = 0; return 0.05 }
+        defer { idlePolls = min(idlePolls + 1, 12) }
+        switch idlePolls {
+        case 0..<4: return 0.05
+        case 4..<8: return 0.15
+        case 8..<12: return 0.4
+        default: return 1.0
+        }
+    }
+}
+
+/// Global input is only a hint. Photos remains the authority for selection IDs.
+/// No typed characters are retained or logged.
+@MainActor
+private final class PhotosInputMonitor {
+    private var monitor: Any?
+    func start(_ onInput: @escaping @MainActor () -> Void) {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+            let isNavigation = event.type == .leftMouseDown ||
+                (event.type == .keyDown && [123, 124, 125, 126, 115, 119, 116, 121].contains(Int(event.keyCode)))
+            guard isNavigation else { return }
+            Task { @MainActor in
+                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.Photos" else { return }
+                onInput()
+            }
+        }
+    }
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 }
 
@@ -45,7 +114,7 @@ struct UndoStep {
     var previous: [(String, [String])]   // item id → keyword list before the change
 }
 
-struct LibrarySnapshot: Sendable {
+struct LibrarySnapshot: Equatable, Sendable {
     var counts: [String: Int]        // keyword → number of photos
     var onlyCounts: [String: Int]    // keyword → photos whose ONLY keyword is this
 }
@@ -81,6 +150,22 @@ final class TaggerModel: ObservableObject {
     @Published private(set) var busy = false
     // Background reads share the operation lock without changing visible busy controls.
     private var selectionPollInFlight = false
+    private let photosInputMonitor = PhotosInputMonitor()
+    private var inputRefreshTask: Task<Void, Never>?
+    private var inputGeneration = 0
+    private var selectionReadSerial = 0
+    private var inputTime: TimeInterval?
+    private var pendingPreviewTime: TimeInterval?
+    private var previewMetadataCache: [String: SelectedItem] = [:]
+    private static let previewLog = Logger(subsystem: "devplaceholder.HTFF6JVN.Photo-Tagger", category: "PreviewTiming")
+    private var selectionStabilizer = SelectionIdentityStabilizer()
+    private var libraryRefreshTask: Task<Void, Never>?
+    private var libraryRefreshInFlight = false
+    private var libraryRefreshRequested = false
+    private static let performanceLog = Logger(subsystem: "devplaceholder.HTFF6JVN.Photo-Tagger", category: "RefreshPerformance")
+    // Keep verified metadata visible if a subsequent selection read briefly returns
+    // the pre-write value while Photos updates its selection snapshot.
+    private var confirmedSelectionWrites: [String: (request: KeywordWriteRequest, expires: Date)] = [:]
     private let keywordTestTransport: (any KeywordMetadataTestTransport)?
     private let keywordTestJournalURL: URL?
     @Published private var pendingWrites: [String: PendingKeywordWrite] = [:]
@@ -122,6 +207,7 @@ final class TaggerModel: ObservableObject {
     /// Set when launched with `-uiTesting`: Photos and the library database are replaced by
     /// in-memory fakes, so nothing launches Photos, runs AppleScript or reads the real library.
     let uiTest: UITestLaunch?
+    private var uiTestMetadata: [String: [String]] = [:]
     let executionMode: AppExecutionMode
 
     /// Explicit native QA is an extension of the existing fake-service path. Its own defaults
@@ -259,6 +345,16 @@ final class TaggerModel: ObservableObject {
         #endif
         albums = AlbumBuilder(scripting: scripting ?? fallback)
 
+        if let testing, testing.scenario == .reviewApplyUndo {
+            uiTestMetadata = Dictionary(uniqueKeysWithValues: testing.assets.map { ($0.uuid, Array($0.keywords)) })
+            setItems(testing.assets.map {
+                SelectedItem(id: $0.uuid, keywords: uiTestMetadata[$0.uuid] ?? [], filename: "Synthetic Review Photo.jpg")
+            })
+            setSelectionReadState(.valid)
+            library = testing.librarySnapshot().0
+            hasAttemptedLibraryRead = true
+        }
+
         #if DEBUG
         if let qa {
             guard initializationError == nil else {
@@ -324,20 +420,134 @@ final class TaggerModel: ObservableObject {
     // MARK: Loops
 
     func pollLoop() async {
-        await refreshLibrary()
-        var tick = 0
-        while !Task.isCancelled {
-            await pollSelectionOnce()
-            tick += 1
-            if tick % 30 == 0 { await refreshLibrary() }   // re-read counts about every 30 s
-            try? await Task.sleep(for: .seconds(pollSeconds))
+        let monitorLiveInput = !isIsolated
+        if monitorLiveInput {
+            photosInputMonitor.start { [weak self] in self?.photosInputChanged() }
         }
+        defer {
+            photosInputMonitor.stop()
+            inputRefreshTask?.cancel()
+            inputRefreshTask = nil
+        }
+        Task { await refreshLibrary() }
+        var lastFullRead = ProcessInfo.processInfo.systemUptime - pollSeconds
+        var lastLibraryRefresh = ProcessInfo.processInfo.systemUptime
+        var cadence = SelectionPollCadence()
+        var lastObservedGeneration = inputGeneration
+        while !Task.isCancelled {
+            let previousIDs = items.map(\.id)
+            let now = ProcessInfo.processInfo.systemUptime
+            // The frontmost app can temporarily be Notification Center or another
+            // system overlay even when Photos is receiving navigation input.
+            let probeLiveSelection = executionMode == .production && !isIsolated && isPhotosRunning
+            if probeLiveSelection, pendingPreviewTime != nil {
+                // Keep checking IDs during navigation. Only read full metadata
+                // after the preview has remained stable for a short interval.
+                await pollSelectionIdentityOnce()
+                if let changedAt = pendingPreviewTime,
+                   ProcessInfo.processInfo.systemUptime - changedAt >= 0.15 {
+                    await pollSelectionOnce()
+                    if selectionReadState == .valid, pendingPreviewTime == changedAt {
+                        pendingPreviewTime = nil
+                        lastFullRead = ProcessInfo.processInfo.systemUptime
+                    }
+                }
+            } else if now - lastFullRead >= pollSeconds || !probeLiveSelection {
+                await pollSelectionOnce()
+                lastFullRead = ProcessInfo.processInfo.systemUptime
+            } else {
+                await pollSelectionIdentityOnce()
+            }
+            let afterRead = ProcessInfo.processInfo.systemUptime
+            if afterRead - lastLibraryRefresh >= 30 {
+                lastLibraryRefresh = afterRead
+                Task { await refreshLibrary() }
+            }
+            let activity = lastObservedGeneration != inputGeneration || previousIDs != items.map(\.id)
+                || pendingPreviewTime != nil || inputRefreshTask != nil
+            lastObservedGeneration = inputGeneration
+            let delay = cadence.delay(live: probeLiveSelection, activity: activity,
+                                      retrySoon: selectionStabilizer.retrySoon, fallback: pollSeconds)
+            try? await Task.sleep(for: .seconds(delay))
+        }
+    }
+
+    private func photosInputChanged() {
+        inputGeneration += 1
+        inputTime = ProcessInfo.processInfo.systemUptime
+        let generation = inputGeneration
+        selectionReadSerial += 1
+        if selectionReadState == .valid { setSelectionReadState(.incomplete) }
+        Self.previewLog.notice("input generation=\(generation, privacy: .public)")
+        inputRefreshTask?.cancel()
+        inputRefreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if self.inputGeneration == generation { self.inputRefreshTask = nil } }
+            do { try await Task.sleep(for: .milliseconds(15)) } catch { return }
+            while self.busy {
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+            }
+            await self.refreshInputPreview(generation: generation)
+            // Photos can commit selection after the input event. Check once more
+            // after the first preview without delaying its display.
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard self.inputGeneration == generation, !self.busy else { return }
+            await self.refreshInputPreview(generation: generation)
+        }
+    }
+
+    private func refreshInputPreview(generation: Int, onlyIfChanged: Bool = false) async {
+        guard generation == inputGeneration, !Task.isCancelled else { return }
+        selectionReadSerial += 1
+        let serial = selectionReadSerial
+        let start = ProcessInfo.processInfo.systemUptime
+        let (raw, error) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionIDsScript, timeout: 3)
+        Self.previewLog.notice("identity read generation=\(generation, privacy: .public) ms=\((ProcessInfo.processInfo.systemUptime-start)*1000, privacy: .public)")
+        guard !Task.isCancelled, generation == inputGeneration, serial == selectionReadSerial,
+              !busy, error.isEmpty, let ids = PhotosAutomation.parseSelectionIDs(raw), !ids.isEmpty else { return }
+        if onlyIfChanged && Set(ids) == Set(items.map(\.id)) { return }
+        if ids != items.map(\.id) {
+            let current = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let provisional = ids.map { current[$0] ?? previewMetadataCache[$0] ?? SelectedItem(id: $0, keywords: []) }
+            let prepared = await thumbnailLoader.prepare(selection: provisional, libraryPath: libraryPath)
+            guard !Task.isCancelled, generation == inputGeneration, serial == selectionReadSerial, !busy else { return }
+            // The preview can be shown immediately, but metadata is unconfirmed.
+            setSelectionReadState(.incomplete)
+            setItems(provisional, preparedThumbnails: prepared)
+            Self.previewLog.notice("preview ready generation=\(generation, privacy: .public)")
+            if onlyIfChanged {
+                pendingPreviewTime = ProcessInfo.processInfo.systemUptime
+                return
+            }
+        }
+        if !onlyIfChanged { await fetchSelection(background: true) }
+    }
+
+    /// Called when SwiftUI submits the ready preview; screen capture measures actual visibility.
+    func previewSubmitted() {
+        let now = ProcessInfo.processInfo.systemUptime
+        // Log a submission even when macOS did not deliver a global input event.
+        // Submission is a SwiftUI marker, not proof of a displayed frame.
+        Self.previewLog.notice("preview submitted uptime=\(now, privacy: .public)")
+        if let inputTime {
+            let elapsed = (now - inputTime) * 1000
+            Self.previewLog.notice("input-to-submission generation=\(self.inputGeneration, privacy: .public) elapsed_ms=\(elapsed, privacy: .public)")
+        }
+    }
+
+    /// Probe IDs while Photos is active even if macOS does not deliver global
+    /// input events. This never authorizes writes and shares the polling lock.
+    private func pollSelectionIdentityOnce() async {
+        guard !busy, !selectionPollInFlight, inputRefreshTask == nil, !Task.isCancelled else { return }
+        selectionPollInFlight = true
+        defer { selectionPollInFlight = false }
+        await refreshInputPreview(generation: inputGeneration, onlyIfChanged: true)
     }
 
     /// Keep the last confirmed selection visible during a background read.
     /// Explicit operations wait for this read and then validate their own scope.
     func pollSelectionOnce() async {
-        guard !busy, !selectionPollInFlight, !Task.isCancelled else { return }
+        guard !busy, !selectionPollInFlight, inputRefreshTask == nil, !Task.isCancelled else { return }
         selectionPollInFlight = true
         defer { selectionPollInFlight = false }
         await fetchSelection(background: true)
@@ -361,13 +571,72 @@ final class TaggerModel: ObservableObject {
         return !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").isEmpty
     }
 
-    private func setItems(_ new: [SelectedItem]) {
-        guard new != items else { return }
+    private func setItems(_ new: [SelectedItem], preparedThumbnails: [SelectionThumbnail]? = nil) {
+        // Photos may return keywords in a different order on each read.
+        let unchanged = new.count == items.count && zip(new, items).allSatisfy {
+            $0.id == $1.id && $0.filename == $1.filename &&
+            KeywordReconciliation.same($0.keywords, $1.keywords)
+        }
+        guard !unchanged else { return }
+        let sameIDs = new.map(\.id) == items.map(\.id)
+        let oldThumbnails = selectionThumbnails
         items = new
         var c: [String: Int] = [:]
         for it in new { for k in Set(it.keywords) { c[k, default: 0] += 1 } }
-        selCounts = c
-        refreshThumbnailSlots(for: new)
+        if c != selCounts { selCounts = c }
+        if !sameIDs {
+            if let preparedThumbnails {
+                selectionThumbnails = preparedThumbnails
+                thumbSlots = preparedThumbnails.map(\.image)
+            } else {
+                refreshThumbnailSlots(for: new)
+            }
+        } else if oldThumbnails.count == min(8, new.count) {
+            let filenames = new.prefix(8).map(\.filename)
+            if oldThumbnails.map(\.filename) != filenames {
+                selectionThumbnails = zip(new.prefix(8), oldThumbnails).map { item, thumbnail in
+                    SelectionThumbnail(id: item.id, filename: item.filename, image: thumbnail.image)
+                }
+            }
+        }
+    }
+
+    private func showVerifiedSelectionWrites(_ result: KeywordWriteResult) {
+        guard selectionReadState == .valid else { return }
+        var updated = items
+        for index in updated.indices {
+            let id = updated[index].id
+            guard let request = result.requests[id], let outcome = result.assets[id],
+                  outcome.satisfied,
+                  KeywordReconciliation.same(updated[index].keywords, request.before)
+                    || KeywordReconciliation.same(updated[index].keywords, request.after) else { continue }
+            updated[index].keywords = request.after
+            confirmedSelectionWrites[id] = (request, Date().addingTimeInterval(5))
+        }
+        for item in updated { previewMetadataCache[item.id] = item }
+        setItems(updated)
+    }
+
+    private func reconcileSelectionSnapshot(_ snapshot: [SelectedItem]) -> [SelectedItem] {
+        let now = Date()
+        let ids = Set(snapshot.map(\.id))
+        confirmedSelectionWrites = confirmedSelectionWrites.filter { ids.contains($0.key) && $0.value.expires > now }
+        return snapshot.map { item in
+            guard let pending = confirmedSelectionWrites[item.id] else { return item }
+            if KeywordReconciliation.same(item.keywords, pending.request.after) {
+                // Keep the verified value through the short settling period:
+                // Photos can alternate between old and new selection metadata.
+                return item
+            }
+            if KeywordReconciliation.same(item.keywords, pending.request.before) {
+                var updated = item
+                updated.keywords = pending.request.after
+                return updated
+            }
+            // A different value may be an external edit. Show the observed value.
+            confirmedSelectionWrites.removeValue(forKey: item.id)
+            return item
+        }
     }
 
     private func refreshThumbnailSlots(for selection: [SelectedItem]) {
@@ -426,7 +695,7 @@ final class TaggerModel: ObservableObject {
     }
 
     private func fetchSelection(background: Bool = false) async {
-        if !background || selectionReadState != .valid {
+        if !background {
             setSelectionReadState(.refreshing)
         }
         #if DEBUG
@@ -447,12 +716,26 @@ final class TaggerModel: ObservableObject {
             setSelectionReadState(.valid)
             return
         }
-        let running = photosRunning
-        if running != isPhotosRunning { isPhotosRunning = running }
-        guard running else {
-            setSelectionReadState(.invalid)
-            setItems([])
-            status = "Open Photos and select some photos."
+        // Production uses the same read to establish availability and selection.
+        // AppKit process discovery can transiently report no Photos process.
+        if executionMode != .production {
+            let running = photosRunning
+            if running != isPhotosRunning { isPhotosRunning = running }
+            guard running else {
+                selectionStabilizer.reset()
+                confirmedSelectionWrites.removeAll()
+                setSelectionReadState(.invalid)
+                status = "Open Photos and select some photos."
+                return
+            }
+        }
+        if let uiTest, uiTest.scenario == .reviewApplyUndo {
+            PhotosBoundaryAudit.record(.selection, .synthetic)
+            setItems(uiTest.assets.map {
+                SelectedItem(id: $0.uuid, keywords: uiTestMetadata[$0.uuid] ?? Array($0.keywords),
+                             filename: "Synthetic Review Photo.jpg")
+            })
+            setSelectionReadState(.valid)
             return
         }
         // UI tests: Photos is "running" with nothing selected; never run AppleScript.
@@ -467,21 +750,68 @@ final class TaggerModel: ObservableObject {
             setItems([])
             return
         }
+        selectionReadSerial += 1
+        let serial = selectionReadSerial
+        let generation = inputGeneration
+        let readStarted = Date()
         let (out, err) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionScript, timeout: 10)
+        let elapsed = Date().timeIntervalSince(readStarted)
+        Self.previewLog.notice("selection read generation=\(generation, privacy: .public) ms=\(elapsed * 1000, privacy: .public)")
+        // An input that arrived during the read supersedes its result.
+        guard generation == inputGeneration, serial == selectionReadSerial else { return }
+        if elapsed > 1 || !err.isEmpty {
+            Self.performanceLog.notice("Selection read took \(elapsed, privacy: .public)s; error=\(!err.isEmpty, privacy: .public)")
+        }
         if !err.isEmpty {
+            selectionStabilizer.reset()
+            // Retain the last confirmed display, with all selection writes blocked.
             setSelectionReadState(.invalid)
-            // Don't keep showing (and tagging) a selection we can't confirm.
-            setItems([])
             status = PhotosAutomation.friendlyError(err)
             return
         }
+        if out.trimmingCharacters(in: .whitespacesAndNewlines) == "PHOTOS_NOT_RUNNING" {
+            if isPhotosRunning { isPhotosRunning = false }
+            selectionStabilizer.reset()
+            confirmedSelectionWrites.removeAll()
+            setSelectionReadState(.invalid)
+            status = "Open Photos and select some photos."
+            return
+        }
+        if !isPhotosRunning { isPhotosRunning = true }
         if status.hasPrefix("Open Photos") || status.hasPrefix("Not allowed")
             || status.hasPrefix("Photos error") || status.hasPrefix("Photos isn't responding") {
             status = ""
         }
         let snapshot = PhotosAutomation.parseSelectionSnapshot(out)
-        setItems(snapshot.items)
-        setSelectionReadState(snapshot.state)
+        guard snapshot.state == .valid else {
+            selectionStabilizer.reset()
+            setSelectionReadState(snapshot.state)
+            return
+        }
+        if background && !selectionStabilizer.accepts(Set(snapshot.items.map(\.id)), replacing: Set(items.map(\.id))) {
+            setSelectionReadState(.incomplete)
+            return
+        }
+        selectionStabilizer.reset()
+        var ordered = reconcileSelectionSnapshot(snapshot.items)
+        // Photos may reorder the same selection. Keep the preview order stable.
+        if Set(ordered.map(\.id)) == Set(items.map(\.id)) {
+            let byID = Dictionary(uniqueKeysWithValues: ordered.map { ($0.id, $0) })
+            ordered = items.compactMap { byID[$0.id] }
+        }
+        var prepared: [SelectionThumbnail]?
+        if ordered.map(\.id) != items.map(\.id) {
+            let started = ProcessInfo.processInfo.systemUptime
+            prepared = await thumbnailLoader.prepare(selection: ordered, libraryPath: libraryPath)
+            let duration = (ProcessInfo.processInfo.systemUptime - started) * 1000
+            Self.previewLog.notice("thumbnail ready generation=\(generation, privacy: .public) ms=\(duration, privacy: .public)")
+            guard generation == inputGeneration, serial == selectionReadSerial else { return }
+        }
+        if previewMetadataCache.count + ordered.count > 300 { previewMetadataCache.removeAll() }
+        for item in ordered { previewMetadataCache[item.id] = item }
+        setItems(ordered, preparedThumbnails: prepared)
+        setSelectionReadState(.valid)
+        Self.previewLog.notice("selection published generation=\(generation, privacy: .public)")
     }
 
     /// Manual "Refresh" button: re-read the selection right now.
@@ -496,13 +826,27 @@ final class TaggerModel: ObservableObject {
 
     /// Click a button: add to all, or remove from all if every selected photo already has it.
     /// forceRemove: always remove (used by the ✕ on the "On selection" tags).
-    func toggle(_ kw: String, forceRemove: Bool = false) async {
-        while busy || selectionPollInFlight { try? await Task.sleep(for: .milliseconds(50)) }
+    func toggle(_ kw: String, forceRemove: Bool = false, returnToPhotos: Bool = false) async {
+        guard let intendedIDs = NewKeywordIntent.validIDs(items, state: selectionReadState) else { return }
+        while busy || selectionPollInFlight {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return }
         busy = true
         defer { busy = false }
 
-        await fetchSelection()
-        guard selectionReadState == .valid else { return }
+        await fetchSelection(background: true)
+        guard NewKeywordIntent.validIDs(items, state: selectionReadState) == intendedIDs else {
+            status = "Selection changed or could not be confirmed. Select the photos and try again."
+            return
+        }
+        // Return keyboard navigation to Photos after confirming the target.
+        // Never steal focus if the user has already switched to another app.
+        if returnToPhotos, executionMode == .production, !isIsolated, NSApp.isActive,
+           let photos = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Photos").first {
+            photos.activate(options: [])
+        }
         _ = await applyKeywordToCurrentSelection(kw, forceRemove: forceRemove)
     }
 
@@ -569,7 +913,8 @@ final class TaggerModel: ObservableObject {
             status = "Some keyword changes could not be verified. Check the affected photos before trying again."
         }
         publishKeywordFeedback(.tag, result)
-        await fetchSelection()
+        // The write result already contains verified metadata. The poll loop
+        // refreshes selection independently after the operation lock is released.
         scheduleLibraryRefresh()
         return result.allSatisfied
     }
@@ -600,7 +945,6 @@ final class TaggerModel: ObservableObject {
             ? "Undid: \(step.label)"
             : "Undo was incomplete. Unresolved photos remain in history."
         publishKeywordFeedback(.undo, result)
-        await fetchSelection()
         scheduleLibraryRefresh()
     }
 
@@ -627,7 +971,7 @@ final class TaggerModel: ObservableObject {
         guard !Task.isCancelled else { return false }
         busy = true
         defer { busy = false }
-        await fetchSelection()
+        await fetchSelection(background: true)
         guard NewKeywordIntent.validIDs(items, state: selectionReadState) == expectedIDs else { return false }
         if state(of: kw) != .all {
             guard await applyKeywordToCurrentSelection(kw, forceAdd: true) else { return false }
@@ -656,7 +1000,7 @@ final class TaggerModel: ObservableObject {
     /// Review and Tag share the same verified write path and Undo history.
     func applyReviewKeywords(_ changes: [ReviewKeywordChange]) async -> [String: ReviewOutcome] {
         guard !changes.isEmpty else { return [:] }
-        if uiTest != nil && hostedItems == nil {
+        if uiTest != nil && hostedItems == nil && uiTest?.scenario != .reviewApplyUndo {
             return Dictionary(changes.map { ($0.assetID, .failed("UI testing: Photos isn't changed.")) }, uniquingKeysWith: { first, _ in first })
         }
         #if DEBUG
@@ -691,7 +1035,6 @@ final class TaggerModel: ObservableObject {
                 outcomes[change.assetID] = .failed("Keyword change was not verified. Check the photo before retrying.")
             }
         }
-        await fetchSelection()
         scheduleLibraryRefresh()
         return outcomes
     }
@@ -700,6 +1043,9 @@ final class TaggerModel: ObservableObject {
         if let keywordTestTransport { return await keywordTestTransport.read(ids) }
         if executionMode == .hostedXCTest, let hostedItems {
             return Dictionary(hostedItems.filter { ids.contains($0.id) }.map { ($0.id, $0.keywords) }, uniquingKeysWith: { first, _ in first })
+        }
+        if uiTest?.scenario == .reviewApplyUndo {
+            return uiTestMetadata.filter { ids.contains($0.key) }
         }
         #if DEBUG
         if nativeQALaunch?.isEnabled == true {
@@ -715,6 +1061,17 @@ final class TaggerModel: ObservableObject {
 
     private func writeKeywordMetadata(_ requests: [KeywordWriteRequest]) async -> String? {
         if let keywordTestTransport { return await keywordTestTransport.write(requests) }
+        if uiTest?.scenario == .reviewApplyUndo {
+            PhotosBoundaryAudit.record(.metadata, .synthetic)
+            for request in requests { uiTestMetadata[request.id] = request.after }
+            let replacements = Dictionary(requests.map { ($0.id, $0.after) }, uniquingKeysWith: { first, _ in first })
+            setItems(items.map {
+                var updated = $0
+                updated.keywords = replacements[updated.id] ?? updated.keywords
+                return updated
+            })
+            return nil
+        }
         if executionMode == .hostedXCTest, hostedItems != nil {
             hostedMetadataAttempts += 1
             PhotosBoundaryAudit.record(.metadata, .synthetic)
@@ -801,6 +1158,7 @@ final class TaggerModel: ObservableObject {
         result.requests = Dictionary(requests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         result.diagnostics = keywordReadDiagnostics
         lastKeywordWriteResult = result
+        showVerifiedSelectionWrites(result)
         return result
     }
 
@@ -968,6 +1326,23 @@ final class TaggerModel: ObservableObject {
     // MARK: Library database (read-only)
 
     func refreshLibrary() async {
+        guard !libraryRefreshInFlight else {
+            libraryRefreshRequested = true
+            return
+        }
+        libraryRefreshInFlight = true
+        let started = Date()
+        defer {
+            libraryRefreshInFlight = false
+            let elapsed = Date().timeIntervalSince(started)
+            if elapsed > 1 {
+                Self.performanceLog.notice("Library refresh took \(elapsed, privacy: .public)s")
+            }
+            if libraryRefreshRequested {
+                libraryRefreshRequested = false
+                Task { await refreshLibrary() }
+            }
+        }
         let path = libraryPath
         let read: (LibrarySnapshot?, String)
         if let uiTest {
@@ -989,9 +1364,13 @@ final class TaggerModel: ObservableObject {
             read = await Task.detached { PhotosLibraryReader.readLibrary(path) }.value
             #endif
         }
+        guard path == libraryPath else {
+            libraryRefreshRequested = true
+            return
+        }
         let (snap, err) = read
         if let snap {
-            library = snap
+            if library != snap { library = snap }
             // Drop "extra" keywords that now exist in the library
             let known = Set(snap.counts.keys)
             let pruned = extraKeywords.filter { !known.contains($0) }
@@ -1009,8 +1388,13 @@ final class TaggerModel: ObservableObject {
     }
 
     private func scheduleLibraryRefresh() {
-        Task {
-            try? await Task.sleep(for: .seconds(2))   // give Photos a moment to save
+        // A tag operation can happen many times per second. Coalesce the
+        // expensive library-wide count queries until editing settles.
+        libraryRefreshTask?.cancel()
+        libraryRefreshTask = Task {
+            do { try await Task.sleep(for: .seconds(2)) }
+            catch { return }
+            libraryRefreshTask = nil
             await refreshLibrary()
         }
     }
@@ -1242,7 +1626,8 @@ final class TaggerModel: ObservableObject {
 
     /// `CGImage` backing the cached preview image, used for read-only on-device Vision analysis.
     func cgImage(for id: String) -> CGImage? {
-        guard let img = thumbnail(for: id) else { return nil }
+        // Use the already prepared selection image, including isolated fixtures.
+        guard let img = selectionThumbnails.first(where: { $0.id == id })?.image ?? thumbnail(for: id) else { return nil }
         var rect = CGRect(origin: .zero, size: img.size)
         return img.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
@@ -1264,6 +1649,8 @@ nonisolated enum UIScenario: String, Sendable, CaseIterable {
     case photosNotRunning
     /// A saved filter uses a keyword that isn't in the library.
     case missingKeywordWarning
+    /// One synthetic photo and an in-memory metadata store for the Review Apply/Undo UI test.
+    case reviewApplyUndo
 }
 
 nonisolated struct UITestLaunch: Sendable, Equatable {
@@ -1297,6 +1684,8 @@ nonisolated struct UITestLaunch: Sendable, Equatable {
     /// The in-memory library: asset UUID and its keywords, oldest first.
     var assets: [(uuid: String, keywords: Set<String>)] {
         switch scenario {
+        case .reviewApplyUndo:
+            return [(uuid: "UITEST-REVIEW-1", keywords: ["Existing Review Probe Keyword"]) ]
         case .badLibraryPath:
             return []
         case .noKeywords:

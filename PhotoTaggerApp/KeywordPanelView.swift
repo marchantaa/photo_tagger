@@ -47,19 +47,6 @@ struct KeywordPanelView: View {
         VStack(spacing: 0) {
             topBar
             currentTagsBar
-                .disabled(model.selectionReadState != .valid)
-            KeywordFeedbackView(model: model)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            if !model.status.isEmpty && (model.keywordFeedback == nil || model.status != model.keywordFeedbackStatus) {
-                Text(model.status)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-            }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -84,11 +71,12 @@ struct KeywordPanelView: View {
                                         state: state,
                                         appliedCount: model.selCounts[kw] ?? 0,
                                         selectedCount: model.items.count,
-                                        isEnabled: model.selectionReadState == .valid && !model.items.isEmpty
+                                        isEnabled: !model.items.isEmpty
                                     ),
-                                    size: size
+                                    size: size,
+                                    canInteract: model.selectionReadState == .valid
                                 ) {
-                                    Task { await model.toggle(kw) }
+                                    Task { await model.toggle(kw, returnToPhotos: true) }
                                 }
                                 .contextMenu {
                                     let n = model.onlyCount(kw)
@@ -146,7 +134,8 @@ struct KeywordPanelView: View {
         let scope = SelectionScopePresentation(state: model.selectionReadState, count: model.items.count)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(scope.title)
+                Text(model.selectionReadState != .valid && !model.items.isEmpty
+                     ? "Last confirmed · \(model.items.count) selected" : scope.title)
                     .font(.headline)
                     .accessibilityIdentifier("tagSelectionHeading")
                 Spacer(minLength: 0)
@@ -396,7 +385,7 @@ struct KeywordPanelView: View {
                 .font(.callout.bold())
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
-            if model.selectionReadState != .valid {
+            if model.selectionReadState != .valid && model.items.isEmpty {
                 Text("Selection not confirmed")
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
@@ -411,12 +400,15 @@ struct KeywordPanelView: View {
             } else {
                 FlowLayout(spacing: 6) {
                     ForEach(model.currentTags) { t in
-                        TagChip(name: t.name, count: t.count, total: model.items.count) {
-                            Task { await model.toggle(t.name, forceRemove: true) }
+                        TagChip(name: t.name, count: t.count, total: model.items.count,
+                                canRemove: model.selectionReadState == .valid) {
+                            Task { await model.toggle(t.name, forceRemove: true, returnToPhotos: true) }
                         }
                     }
                 }
             }
+            Spacer(minLength: 0)
+            TagOperationStatus(model: model, compact: toolbarWidth < 540)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)

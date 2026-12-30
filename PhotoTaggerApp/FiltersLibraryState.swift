@@ -65,3 +65,24 @@ nonisolated enum FiltersLibraryState: Equatable, Sendable {
         }
     }
 }
+
+/// Filters-only contact sheet sizing. Unknown saved values fall back to the original tile size.
+nonisolated enum FilterThumbnailSize: String, CaseIterable, Sendable {
+    case small, medium, large
+
+    static let preferenceKey = "filters.resultThumbnailSize"
+
+    static func resolve(_ rawValue: String) -> Self {
+        Self(rawValue: rawValue) ?? .small
+    }
+
+    var title: String { rawValue.capitalized }
+
+    var tileSize: CGFloat {
+        switch self {
+        case .small: 72
+        case .medium: 112
+        case .large: 160
+        }
+    }
+}

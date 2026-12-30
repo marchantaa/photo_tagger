@@ -43,6 +43,24 @@ struct PersonalizationTests {
         #expect(relaunched.signals.isEmpty)
     }
 
+    @Test func resetPreservesEnabledSettingAndClearsOnlyPersonalization() throws {
+        let (url, folder) = tempPersonalizationURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = PersonalizationStore(fileURL: url)
+        for _ in 0..<5 {
+            store.recordDecision(rawLabel: "label", keyword: "Keyword", accepted: false)
+        }
+        #expect(store.signals[0].confidenceDelta == -0.25)
+        store.setAlias(rawLabel: "label", keyword: "Keyword")
+        store.setEnabled(false)
+        store.reset()
+        let reloaded = PersonalizationStore(fileURL: url)
+        reloaded.loadIfNeeded()
+        #expect(!reloaded.isEnabled)
+        #expect(reloaded.signals.isEmpty)
+        #expect(reloaded.aliases.isEmpty)
+    }
+
     @Test func learnsOnlyFromAppliedReviewOutcomes() {
         let store = PersonalizationStore(fileURL: nil)
         let prov = [SignalProvenance(providerID: "v", providerName: "Vision", rawLabel: "byu", confidence: 0.7)]

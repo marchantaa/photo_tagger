@@ -36,6 +36,17 @@ struct KeywordPresentationTests {
     }
 
     @Test
+    func selectionIDParserAcceptsOSAScriptLineEndingAndRejectsMalformedRecords() {
+        let rs = "\u{1E}"
+        #expect(PhotosAutomation.parseSelectionIDs("1" + rs + "A" + rs + "\n") == ["A"])
+        #expect(PhotosAutomation.parseSelectionIDs("0" + rs + "\r\n") == [])
+        #expect(PhotosAutomation.parseSelectionIDs("2" + rs + "A" + rs + "B" + rs) == ["A", "B"])
+        #expect(PhotosAutomation.parseSelectionIDs("2" + rs + "A" + rs + "A" + rs + "\n") == nil)
+        #expect(PhotosAutomation.parseSelectionIDs("1" + rs + "A") == nil)
+        #expect(PhotosAutomation.parseSelectionIDs("1" + rs + rs + "\n") == nil)
+    }
+
+    @Test
     func selectionParserRejectsIncompleteAndDuplicateResponses() {
         let rs = "\u{1E}"
         #expect(PhotosAutomation.parseSelectionSnapshot("0" + rs).state == .valid)

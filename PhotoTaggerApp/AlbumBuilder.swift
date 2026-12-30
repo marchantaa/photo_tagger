@@ -13,7 +13,7 @@ nonisolated protocol PhotosScripting: Sendable {
 }
 
 extension PhotosScripting {
-    var isLive: Bool { false }
+    nonisolated var isLive: Bool { false }
 }
 
 /// The real implementation: `/usr/bin/osascript` via `PhotosAutomation.runOSA`.

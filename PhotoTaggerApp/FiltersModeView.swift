@@ -17,6 +17,7 @@ struct FiltersModeView: View {
     @Binding var preview: FilterPreviewResult?
     let savedFilters: SavedFilterLibrary
     var onSwitchToTag: (() -> Void)? = nil
+    @AppStorage(FilterThumbnailSize.preferenceKey) private var thumbnailSizeRaw = FilterThumbnailSize.small.rawValue
     @State private var isLoading = false
     @State private var showingSaved = false
     private enum KeyboardTarget: Hashable { case savedTrigger, savedClose }
@@ -366,8 +367,16 @@ struct FiltersModeView: View {
 
     /// Thumbnails of the sample matches. Photos with no local preview image get a placeholder tile.
     private func sampleGrid(_ value: FilterPreview) -> some View {
-        let tile: CGFloat = 72
+        let tile = FilterThumbnailSize.resolve(thumbnailSizeRaw).tileSize
         return VStack(alignment: .leading, spacing: 6) {
+            Picker("Thumbnail size", selection: $thumbnailSizeRaw) {
+                ForEach(FilterThumbnailSize.allCases, id: \.self) { size in
+                    Text(size.title).tag(size.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("filtersThumbnailSize")
+            .help("Change the size of preview thumbnails in Filters.")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile), spacing: 6)],
                       alignment: .leading, spacing: 6) {
                 ForEach(value.sampleIDs, id: \.self) { id in

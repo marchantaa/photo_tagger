@@ -49,11 +49,15 @@ nonisolated struct RawDetection: Equatable, Codable, Sendable {
     var label: String
     var confidence: Double
     var note: String?
+    var providerID: String?
+    var providerName: String?
 
-    init(label: String, confidence: Double, note: String? = nil) {
+    init(label: String, confidence: Double, note: String? = nil, providerID: String? = nil, providerName: String? = nil) {
         self.label = label
         self.confidence = confidence
         self.note = note
+        self.providerID = providerID
+        self.providerName = providerName
     }
 }
 
@@ -219,8 +223,8 @@ nonisolated struct VocabularyMatcher: Sendable {
             }
 
             let prov = SignalProvenance(
-                providerID: providerID,
-                providerName: providerName,
+                providerID: detection.providerID ?? providerID,
+                providerName: detection.providerName ?? providerName,
                 rawLabel: detection.label,
                 confidence: detection.confidence,
                 note: matchNote
@@ -420,7 +424,12 @@ nonisolated struct CompositeRecognitionProvider: RecognitionProvider {
             do {
                 let result = try await provider.analyze(input, vocabulary: vocabulary)
                 succeeded += 1
-                detections.append(contentsOf: result.detections)
+                detections.append(contentsOf: result.detections.map { detection in
+                    var attributed = detection
+                    if attributed.providerID == nil { attributed.providerID = provider.id }
+                    if attributed.providerName == nil { attributed.providerName = provider.displayName }
+                    return attributed
+                })
                 if proposedTitle == nil, let t = result.proposedTitle {
                     proposedTitle = t
                     titleConfidence = result.titleConfidence

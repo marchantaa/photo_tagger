@@ -1,3 +1,30 @@
+## 2026-12-29 — Phase 09 selection polling correction and personal-use install
+
+- Added bounded idle backoff to selection polling in PhotoTaggerApp/TaggerModel.swift; input activity, changed IDs and pending previews return to the fast cadence. Added PhotoTaggerTests/SelectionPollCadenceTests.swift.
+- Isolated host regression passed 223 tests across 26 suites with zero failures or skips; clean Release build passed. The verification copy matched the edited repository files.
+- Installed v4/build 1 Release candidate SHA-256 2ad09f4f2bf421a6a7e237119556463d5e190cb406317fdd19cdce555cdac105. Phase 09 personal-use acceptance is recorded. No live Photos metadata writes, commit or push occurred during reconciliation.
+- The one-second fallback may delay discovery when input events are missed. Approximate live selection and preview timings were recorded, with automation and capture overhead. Exact physical input-to-display latency remains unmeasured. Public distribution, notarization, VoiceOver and automated UI tests remain deferred.
+
+## 2026-12-29 — Phase 09 integration verification
+
+- Verified the full unit suite, clean Release build and isolated navigation across six workspaces.
+- Corrected actor-isolation warnings in the Photos scripting default and Tag layout types.
+- Final human sign-off and distribution signing remain open. See `../QA/Phase09/PHASE_09_INTEGRATION_VERIFICATION.md`.
+
+## 2026-12-29 — Phase 02G.5 acceptance and Phase 03 preflight
+
+- Recorded Phase 02G.5 checkpoint approval with documented deferrals and publication of source/tests at `ef08b8d`.
+- Verified isolated recovery, Release routing and one live app add/Undo. Visual sign-off covered Light/Dark and Increased Contrast.
+- Added a read-only Filters engineering preflight covering D7, saved-filter contracts and album replacement decisions. Phase 03 implementation remains pending approval.
+
+## 2026-12-28 — Phase 02G.2 keyword presentation and adaptive toolbar
+
+- `PhotoTaggerApp/KeywordViews.swift`: added non-color state marks, partial fractions, separate library totals, refined S/M/L sizing, hover/pressed/focus treatment and state-aware accessibility.
+- `PhotoTaggerApp/KeywordPanelView.swift` and `TagWorkspaceView.swift`: added width-tiered one/two-row Tag Action Toolbar with compact New Keyword popover while retaining existing action/model paths and accepted pane geometry.
+- `PhotoTaggerTests/KeywordPresentationTests.swift` and `NativeQATests.swift`: added six presentation tests and exact single synthetic recorder-operation assertion.
+- Final host Debug/Release builds and full unit-only test run pass: 158 functions, 22 suites, 267 expanded cases; 12 suspended UI identifiers excluded. Release Native QA strings/symbol exclusion passes.
+- Independent isolated native visual and accessibility QA remains pending. No architectural acceptance, app launch/install, real Photos operation, UI test, staging, commit, or push. Full evidence: `../QA/Phase02/PHASE_02G2_IMPLEMENTATION_REPORT_20261228.md`.
+
 ## 2026-12-28 — Phase 01 final acceptance and checkpoint preparation
 
 - Recorded Phase 01 as **ACCEPTED — PASS WITH DEFERRALS** after ChatGPT architect acceptance and Grok's final independent visual sign-off; no known shared-shell visual blockers remain.
@@ -13,6 +40,15 @@
 - Root cause confirmed from source and Grok's six screenshot recheck: a labeled Picker nested inside each explicit Menu was rendered as an additional interactive submenu row.
 - Previously accepted V1 checkmarks and V2 toolbar remain accepted and preserved (Andy 8/8 and 14/14, Claude 7/7, Grok V1/V2 PASS). D4/R1 graphical confirmation remains pending after this source correction.
 - Compile-only Xcode build passed with 0 errors. After confirming the `PhotoTaggerTests` target, six relevant `AppearancePreferenceTests` passed, 0 failed. Automated UI tests were not selected. Human graphical verification remains pending.
+
+# 2026-12-29 — Phase 02G.2R2 workspace-level modal safety
+
+- Lifted Tag workspace presentation ownership into one shared `TagWorkspacePresentation` state, with mutually exclusive New Keyword and drawers.
+- Added a full Tag workspace interaction/accessibility barrier and dismiss-only routing for outside clicks and shared-shell navigation. Drawer access while New Keyword is open only dismisses; the next deliberate click may open a drawer.
+- Unified New Keyword Add/Return eligibility around draft validity and nonempty selection. Existing add semantics and draft retention on invalid input remain unchanged.
+- Refined nominal Light contrast: `#245DD8`/white is 5.78:1; `#173F8A`/`#E9EEF8` is 8.54:1. Dark appearance remains accent-aware; actual native rendering remains for independent QA.
+- Host Debug/Release pass; unit target passes 165 functions / 22 suites / 274 expanded cases. Release Native QA exclusion passes. Native event-routing and accessibility verification remain required. NQA-02G2-06 is recorded as the synthetic fixture limitation.
+- Full report: `../QA/Phase02/Phase02G2R2/PHASE_02G2R2_IMPLEMENTATION_REPORT.md`.
 
 # Changelog
 
@@ -314,3 +350,10 @@ Test photo left with no keywords (verified in Photos). Step 1 remains open for t
 - Corrected confirmed double-escaped Swift interpolation in appearance lifecycle diagnostics.
 - Xcode compile-only build passed with 0 errors. An initial unrestricted scheme run entered `Photo TaggerUITests` and was canceled; that interrupted run has no completed result. The follow-up explicitly selected only `PhotoTaggerTests` and passed 186 cases (0 failures). Human graphical acceptance is required before closing D8.
 - No app launch, production Photos metadata write, commit, push, install, or Phase 02 work.
+# 2026-12-28 — Phase 02G.2R1 targeted safety and presentation corrections
+
+- Replaced the compact New Keyword native popover with an in-panel modal barrier that consumes outside clicks, blocks background keyboard activation, excludes background controls from accessibility, and restores focus by current toolbar tier. Invalid Return preserves draft; tier changes close the modal without clearing nonempty draft text.
+- Corrected Light appearance all-applied tile foregrounds and selected density segment styling. Added visible density keyboard focus and left/right navigation. Aligned compact New Keyword button content to 24 pt height.
+- Added localized singular/plural library-count grammar and focused policy/recorder tests. NQA-02G2-06 remains unchanged because the shell pill is sourced from the authoritative latest Photos library snapshot and the isolated fixture snapshot is static.
+- Host Debug/Release builds and full enabled unit suite pass: 163 functions / 22 suites / 272 expanded cases. Release Native QA feature markers are excluded. Independent native QA remains required; no acceptance, commit, or push.
+- Full report and evidence: `../QA/Phase02/Phase02G2R1/PHASE_02G2R1_IMPLEMENTATION_REPORT.md`.

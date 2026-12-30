@@ -119,6 +119,7 @@ struct TagChip: View {
     let name: String
     let count: Int
     let total: Int
+    var canRemove = true
     let onRemove: () -> Void
 
     var body: some View {
@@ -135,6 +136,7 @@ struct TagChip: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .disabled(!canRemove)
             .help("Remove “\(name)” from the selected photos")
         }
         .padding(.horizontal, 8)
@@ -195,6 +197,7 @@ struct KeywordButton: View {
     let libraryCount: Int?
     let presentation: KeywordTilePresentation
     let size: ButtonSize
+    var canInteract = true
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -239,7 +242,7 @@ struct KeywordButton: View {
         .buttonStyle(KeywordTileButtonStyle(
             preservesContrast: presentation.state == .all && presentation.isEnabled
         ))
-        .disabled(!presentation.isEnabled)
+        .disabled(!presentation.isEnabled || !canInteract)
         .focused($isKeyboardFocused)
         .onHover { isHovered = $0 }
         .accessibilityLabel(keyword)

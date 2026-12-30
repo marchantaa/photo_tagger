@@ -139,6 +139,14 @@ struct IntelligenceEngineTests {
         #expect(composite.runsOnDevice)
         #expect(result.detections.map(\.label) == ["BYU"])
         #expect(result.proposedTitle == "Stadium Banner")
+        #expect(result.detections.first?.providerID == good.id)
+        #expect(result.detections.first?.providerName == good.displayName)
+        let matched = VocabularyMatcher().match(
+            detections: result.detections, vocabulary: ["BYU"],
+            providerID: composite.id, providerName: composite.displayName
+        )
+        #expect(matched.proposals.first?.provenance.first?.providerID == good.id)
+        #expect(matched.proposals.first?.provenance.first?.confidence == 0.85)
     }
 
     @Test func matcherUsesCustomAliasesOnlyWhenTargetExistsInVocabulary() {

@@ -14,6 +14,13 @@ struct ReviewCenterView: View {
 
     @State private var showingConfirm = false
     @State private var isApplying = false
+    @State private var selectedAssetID: String?
+    @State private var confirmationChanges: [ReviewKeywordChange] = []
+    @State private var confirmationNotice: String?
+
+    private var selectedItem: ReviewItem? {
+        store.items.first(where: { $0.assetID == selectedAssetID }) ?? store.items.first
+    }
 
     private var pendingChanges: [ReviewKeywordChange] {
         store.buildPendingApplyChanges()
@@ -27,7 +34,15 @@ struct ReviewCenterView: View {
                 confirmationPanel
             }
             KeywordFeedbackView(model: model)
+            if let confirmationNotice {
+                Label(confirmationNotice, systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             content
+            Label("Apply writes accepted keywords only. Titles and captions remain drafts.", systemImage: "lock.shield")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -49,21 +64,24 @@ struct ReviewCenterView: View {
 
             Spacer()
             KeywordUndoControl(model: model, compact: true)
+                .disabled(showingConfirm || isApplying)
 
             if !store.items.isEmpty {
                 Button("Accept High") {
                     store.acceptAllHighConfidence()
                 }
                 .controlSize(.small)
-                .disabled(isApplying)
+                .disabled(isApplying || showingConfirm)
                 .help("Accept every high-confidence keyword proposal.")
 
                 Button {
+                    confirmationNotice = nil
+                    confirmationChanges = pendingChanges
                     showingConfirm = true
                 } label: {
                     Label("Apply \(pendingChanges.count)", systemImage: "checkmark.circle")
                 }
-                .disabled(isApplying || pendingChanges.isEmpty)
+                .disabled(isApplying || showingConfirm || pendingChanges.isEmpty)
                 .accessibilityIdentifier("reviewApplyButton")
                 .help("Preview exact changes and confirm before writing to Photos.")
             }
@@ -84,10 +102,16 @@ struct ReviewCenterView: View {
         return parts.joined(separator: " · ")
     }
 
+    private func reviewName(for assetID: String) -> String {
+        let number = store.items.firstIndex(where: { $0.assetID == assetID }).map { "Photo \($0 + 1)" } ?? "Photo"
+        let filename = model.items.first(where: { $0.id == assetID })?.filename
+        return "\(number) · \(filename ?? assetID)"
+    }
+
     // MARK: Inline confirmation panel
 
     private var confirmationPanel: some View {
-        let changes = pendingChanges
+        let changes = confirmationChanges
         let totalKeywords = changes.reduce(0) { $0 + $1.added.count }
         return VStack(alignment: .leading, spacing: 8) {
             Label {
@@ -102,20 +126,23 @@ struct ReviewCenterView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            ForEach(changes.prefix(5), id: \.assetID) { change in
-                Text("• \(shortID(change.assetID)): +\(change.added.joined(separator: ", "))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(changes, id: \.assetID) { change in
+                        Text("\(reviewName(for: change.assetID)): +\(change.added.joined(separator: ", "))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if changes.count > 5 {
-                Text("…and \(changes.count - 5) more")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+            .frame(maxHeight: 140)
 
             HStack {
                 Spacer()
-                Button("Cancel") { showingConfirm = false }
+                Button("Cancel", role: .cancel) { showingConfirm = false }
+                    .keyboardShortcut(.cancelAction)
                     .disabled(isApplying)
                 Button("Confirm & Apply") {
                     Task { await applyPending(changes) }
@@ -155,25 +182,108 @@ struct ReviewCenterView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            GeometryReader { geometry in
+                Group {
+                    if geometry.size.width >= 760 {
+                        HStack(alignment: .top, spacing: 16) {
+                            queueList.frame(width: 210)
+                            Divider()
+                            detailPanel
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            queueStrip
+                            Divider()
+                            detailPanel
+                        }
+                    }
+                }
+                .disabled(showingConfirm || isApplying)
+            }
+        }
+    }
+
+    private var queueList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Review queue").font(FrameWorkTypography.sectionTitle)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(store.items) { item in
-                        ReviewItemCard(
-                            item: item,
-                            thumbnail: model.thumbnail(for: item.assetID),
-                            store: store,
-                            isDisabled: isApplying || item.needsVerification
-                        )
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(store.items.enumerated()), id: \.element.assetID) { index, item in
+                        queueButton(item, index: index)
                     }
                 }
             }
         }
     }
 
+    private var queueStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Review queue").font(FrameWorkTypography.sectionTitle)
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(Array(store.items.enumerated()), id: \.element.assetID) { index, item in
+                        queueButton(item, index: index)
+                    }
+                }
+            }
+        }
+    }
+
+    private func queueButton(_ item: ReviewItem, index: Int) -> some View {
+        Button {
+            selectedAssetID = item.assetID
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Photo \(index + 1)").font(.callout.weight(.medium))
+                Text(item.outcome.label).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(item.assetID == selectedItem?.assetID ? Color.accentColor.opacity(0.17) : Color.secondary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: FrameWorkRadius.control))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(item.assetID == selectedItem?.assetID ? "Selected" : "Not selected")
+    }
+
+    private var detailPanel: some View {
+        ScrollView {
+            if let item = selectedItem {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Captured photo").font(FrameWorkTypography.sectionTitle)
+                    Group {
+                        if let image = model.selectionThumbnails.first(where: { $0.id == item.assetID })?.image
+                            ?? model.thumbnail(for: item.assetID) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .accessibilityLabel("Captured photo for this review")
+                        } else {
+                            Image(systemName: "photo")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Captured photo preview unavailable")
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+                    ReviewItemCard(item: item, store: store, isDisabled: isApplying || item.needsVerification)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     // MARK: Apply
 
     @MainActor
     private func applyPending(_ changes: [ReviewKeywordChange]) async {
+        guard store.matchesPendingChanges(changes) else {
+            showingConfirm = false
+            confirmationNotice = "The review changed. Check the updated changes before applying."
+            return
+        }
         isApplying = true
         showingConfirm = false
         let outcomes = await model.applyReviewKeywords(changes)
@@ -189,28 +299,11 @@ struct ReviewCenterView: View {
 
 private struct ReviewItemCard: View {
     let item: ReviewItem
-    let thumbnail: NSImage?
     let store: ReviewBatchStore
     let isDisabled: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "photo")
-                        .font(.title2)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.quaternary.opacity(0.5))
-                }
-            }
-            .frame(width: 64, height: 64)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(shortID(item.assetID))

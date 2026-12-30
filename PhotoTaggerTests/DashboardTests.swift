@@ -43,6 +43,31 @@ struct DashboardTests {
         #expect(snap.failures[1].category == .processingError)
     }
 
+    @Test func scopeDeduplicatesAndPrioritizesVerification() {
+        let item = ReviewItem(assetID: "A", currentKeywords: [], proposedKeywords: [],
+                              proposedTitle: "", titleDecision: .pending,
+                              proposedCaption: "", captionDecision: .pending,
+                              outcome: .uncertain("Check write"))
+        let snap = DashboardSnapshot.make(selectedIDs: ["A", "B", "B"], reviewItems: [item, item])
+        #expect(snap.inScope == 2)
+        #expect(snap.selectedCount == 2)
+        #expect(snap.reviewCount == 1)
+        #expect(snap.notProcessed == 1)
+        #expect(snap.pendingReview == 1)
+        #expect(snap.needsVerification == 1)
+        #expect(snap.auditIDs == ["A", "B"])
+        #expect(snap.nextAction == .review)
+        #expect(DashboardSnapshot.make(selectedIDs: ["B"], reviewItems: []).nextAction == .analyze)
+        #expect(DashboardSnapshot.make(selectedIDs: [], reviewItems: []).nextAction == .empty)
+    }
+
+    @Test func topKeywordsUsesObservedPositiveCountsAndStableTies() {
+        let top = DashboardSnapshot.topKeywords(["Beta": 5, "Alpha": 5, "Other": 2, "Unused": 0], limit: 2)
+        #expect(top.map(\.keyword) == ["Alpha", "Beta"])
+        #expect(top.map(\.count) == [5, 5])
+        #expect(DashboardSnapshot.topKeywords(["Alpha": 5], limit: 0).isEmpty)
+    }
+
     @Test func retryFailedResetsOnlyFailedItemsToPending() {
         let store = ReviewBatchStore()
         let now = Date(timeIntervalSince1970: 1_700_000_000)

@@ -16,12 +16,25 @@ struct IntelligenceModeView: View {
     @State private var isAnalyzing = false
     @State private var analyzedSelectionIDs: [String] = []
     @State private var analysisTask: Task<Void, Never>?
+    @State private var previewAssetID: String?
 
-    private let engine = IntelligenceEngine(
-        provider: CompositeRecognitionProvider(providers: [AppleVisionProvider(), VisionOCRProvider()])
-    )
+    private var engine: IntelligenceEngine {
+        #if DEBUG
+        if model.nativeQAReady && ProcessInfo.processInfo.arguments.contains("-intelligenceEvidenceFixture") {
+            return IntelligenceEngine(provider: IntelligenceEvidenceFixtureProvider())
+        }
+        #endif
+        return IntelligenceEngine(provider: CompositeRecognitionProvider(providers: [AppleVisionProvider(), VisionOCRProvider()]))
+    }
 
     private var selectionIDs: [String] { model.items.map(\.id) }
+    private var previewIDs: [String] {
+        analyzedSelectionIDs.isEmpty ? selectionIDs : analyzedSelectionIDs
+    }
+    private var displayedID: String? {
+        if let previewAssetID, previewIDs.contains(previewAssetID) { return previewAssetID }
+        return previewIDs.first
+    }
     private var hasStaleResults: Bool {
         (!proposals.isEmpty || !failures.isEmpty) && analyzedSelectionIDs != selectionIDs
     }
@@ -37,6 +50,7 @@ struct IntelligenceModeView: View {
         .onDisappear {
             analysisTask?.cancel()
             analysisTask = nil
+            isAnalyzing = false
         }
     }
 
@@ -65,9 +79,9 @@ struct IntelligenceModeView: View {
                 Button {
                     onSendToReview(proposals)
                 } label: {
-                    Label("Send to Review", systemImage: "checklist")
+                    Label("Send All to Review", systemImage: "checklist")
                 }
-                .disabled(isAnalyzing)
+                .disabled(isAnalyzing || hasStaleResults)
                 .accessibilityIdentifier("intelligenceSendToReviewButton")
                 .help("Open these proposals in Review Center to accept, reject, edit, and apply.")
             }
@@ -81,7 +95,7 @@ struct IntelligenceModeView: View {
                     Label("Analyze Selection", systemImage: "sparkles")
                 }
             }
-            .disabled(isAnalyzing || model.items.isEmpty)
+            .disabled(isAnalyzing || model.items.isEmpty || model.selectionReadState != .valid)
             .accessibilityIdentifier("intelligenceAnalyzeButton")
             .help("Run on-device Vision classification on the photos currently selected in Photos.")
         }
@@ -91,54 +105,108 @@ struct IntelligenceModeView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.items.isEmpty {
+        if previewIDs.isEmpty {
             emptyState(
                 icon: "photo.on.rectangle.angled",
                 title: "Select photos in Photos to analyze",
-                message: "Select one or more photos in Apple Photos, then click Analyze Selection. Proposals stay read-only until Review Center is added."
-            )
-        } else if isAnalyzing {
-            VStack(spacing: 10) {
-                ProgressView("Analyzing \(model.items.count) selected \(model.items.count == 1 ? "photo" : "photos") on-device…")
-                Text("Running Apple Vision + OCR against \(model.allKeywords.count) existing keywords.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if proposals.isEmpty && failures.isEmpty {
-            emptyState(
-                icon: "sparkles",
-                title: "\(model.items.count) \(model.items.count == 1 ? "photo" : "photos") ready to analyze",
-                message: "Click Analyze Selection to see matched existing keywords (with confidence and provenance) plus any unmapped detections."
+                message: "Select photos in Apple Photos, then click Analyze Selection. Analysis stays on this Mac."
             )
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if hasStaleResults {
-                        Label {
-                            Text("Photos selection changed. Click Analyze Selection to refresh.")
-                                .foregroundStyle(.primary)
-                        } icon: {
-                            Image(systemName: "info.circle").foregroundStyle(.secondary)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: FrameWorkSpacing.large) {
+                        if hasStaleResults {
+                            Label("Photos selection changed. Analyze again to update these results.", systemImage: "info.circle")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
                         }
-                        .font(.caption)
+                        if geometry.size.width >= 760 {
+                            HStack(alignment: .top, spacing: 20) {
+                                previewPanel.frame(width: min(380, geometry.size.width * 0.43))
+                                evidencePanel.frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 16) {
+                                previewPanel
+                                evidencePanel
+                            }
+                        }
                     }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
 
-                    ForEach(analyzedSelectionIDs, id: \.self) { assetID in
-                        if let proposal = proposals.first(where: { $0.assetID == assetID }) {
-                            ProposalCard(
-                                proposal: proposal,
-                                thumbnail: model.thumbnail(for: assetID),
-                                vocabulary: model.allKeywords,
-                                onMapAlias: personalization == nil ? nil : { rawLabel, keyword in
-                                    teachAlias(rawLabel: rawLabel, keyword: keyword)
-                                }
-                            )
-                        } else if let error = failures[assetID] {
-                            FailureCard(assetID: assetID, message: error, thumbnail: model.thumbnail(for: assetID))
+    private func previewImage(for id: String) -> NSImage? {
+        model.selectionThumbnails.first(where: { $0.id == id })?.image ?? model.thumbnail(for: id)
+    }
+
+    private var previewPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(analyzedSelectionIDs.isEmpty ? "Photos selection" : "Analyzed photo")
+                .font(FrameWorkTypography.sectionTitle)
+            Group {
+                if let id = displayedID, let image = previewImage(for: id) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .accessibilityLabel("Preview of selected photo")
+                } else {
+                    Image(systemName: "photo")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Photo preview unavailable")
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 280)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+            if previewIDs.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(previewIDs, id: \.self) { id in
+                            Button {
+                                previewAssetID = id
+                            } label: {
+                                Text("\(previewIDs.firstIndex(of: id)! + 1)")
+                                    .font(.caption.monospacedDigit())
+                                    .frame(width: 30, height: 26)
+                                    .background(id == displayedID ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Photo \(previewIDs.firstIndex(of: id)! + 1)")
+                            .accessibilityValue(id == displayedID ? "Selected" : "Not selected")
                         }
                     }
                 }
+                Text("\(previewIDs.count) photos · Preview selection only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var evidencePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Evidence and proposals").font(FrameWorkTypography.sectionTitle)
+            if isAnalyzing {
+                ProgressView("Analyzing on-device…")
+            } else if let id = displayedID, let proposal = proposals.first(where: { $0.assetID == id }) {
+                ProposalCard(
+                    proposal: proposal,
+                    thumbnail: nil,
+                    vocabulary: model.allKeywords,
+                    onMapAlias: personalization == nil ? nil : { rawLabel, keyword in
+                        teachAlias(rawLabel: rawLabel, keyword: keyword)
+                    }
+                )
+            } else if let id = displayedID, let error = failures[id] {
+                FailureCard(assetID: id, message: error, thumbnail: nil)
+            } else {
+                Text("Analyze Selection to see matched keywords, their evidence and unmatched detections.")
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -181,8 +249,8 @@ struct IntelligenceModeView: View {
             updated.unmappedDetections.removeAll { VocabularyMatcher.normalize($0.label) == normLabel }
             for det in matching {
                 let prov = SignalProvenance(
-                    providerID: proposal.providerID,
-                    providerName: "Custom Alias",
+                    providerID: det.providerID ?? proposal.providerID,
+                    providerName: det.providerName ?? "Custom Alias",
                     rawLabel: det.label,
                     confidence: det.confidence,
                     note: "Mapped via custom alias “\(det.label)” → “\(keyword)”"
@@ -221,6 +289,7 @@ struct IntelligenceModeView: View {
         proposals = []
         failures = [:]
         analyzedSelectionIDs = snapshotIDs
+        previewAssetID = snapshotIDs.first
 
         analysisTask = Task { @MainActor in
             var newProposals: [PhotoAnalysisProposal] = []
@@ -248,6 +317,29 @@ struct IntelligenceModeView: View {
     }
 }
 
+#if DEBUG
+/// Deterministic evidence for isolated layout testing. Never used with the live library.
+private struct IntelligenceEvidenceFixtureProvider: RecognitionProvider {
+    let id = "qa.intelligence.evidence"
+    let displayName = "Synthetic evidence"
+    let runsOnDevice = true
+
+    func analyze(_ input: AnalysisInput, vocabulary: [String]) async throws -> RawRecognitionResult {
+        guard let keyword = vocabulary.max(by: { $0.count < $1.count }) else {
+            return RawRecognitionResult()
+        }
+        return RawRecognitionResult(detections: [
+            RawDetection(label: keyword, confidence: 0.82, note: "Synthetic classification",
+                         providerID: "qa.vision", providerName: "Synthetic Vision"),
+            RawDetection(label: keyword, confidence: 0.61, note: "Synthetic recognized text",
+                         providerID: "qa.ocr", providerName: "Synthetic OCR"),
+            RawDetection(label: "Long unmatched synthetic text for evidence layout", confidence: 0.67,
+                         providerID: "qa.ocr", providerName: "Synthetic OCR")
+        ])
+    }
+}
+#endif
+
 // MARK: - Result cards ------------------------------------------------------------
 
 private struct ProposalCard: View {
@@ -258,17 +350,15 @@ private struct ProposalCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            thumbnailView(thumbnail)
-
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(shortID(proposal.assetID))
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("Apple Vision + OCR")
+                    Text("Read-only analysis")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
 
                 if proposal.keywordProposals.isEmpty {
@@ -288,9 +378,13 @@ private struct ProposalCard: View {
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(Array(proposal.unmappedDetections.prefix(12).enumerated()), id: \.offset) { _, det in
                                 HStack(spacing: 6) {
-                                    Text(det.label)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(det.label).font(.caption)
+                                        if let source = det.providerName {
+                                            Text(source).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .foregroundStyle(.secondary)
                                     Spacer()
                                     Text(percent(det.confidence))
                                         .font(.caption2.monospacedDigit())
@@ -327,36 +421,32 @@ private struct KeywordProposalRow: View {
     let proposal: KeywordProposal
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: proposal.needsReview ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(proposal.needsReview ? .orange : .green)
-                .font(.caption)
-                .accessibilityHidden(true)
-
-            Text(proposal.keyword)
-                .font(.callout.weight(.medium))
-
-            if let topProv = proposal.provenance.first {
-                Text("(\(topProv.rawLabel))")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(proposal.provenance.enumerated()), id: \.offset) { _, signal in
+                    Text("\(signal.providerName) · \(percent(signal.confidence)) detection confidence")
+                        .font(.caption)
+                    Text(signal.rawLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let note = signal.note {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
-
-            Spacer()
-
-            Text(proposal.needsReview ? "Review" : "High")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            Text(percent(proposal.confidence))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            .padding(.leading, 8)
+        } label: {
+            HStack(spacing: 6) {
+                Text(proposal.keyword).font(.callout.weight(.medium))
+                Spacer()
+                Text(proposal.needsReview ? "Review" : "High")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Score \(percent(proposal.confidence))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
-        .help(proposal.provenance.map {
-            let suffix = $0.note.map { " — \($0)" } ?? ""
-            return "\($0.providerName): \($0.rawLabel) (\(percent($0.confidence)))\(suffix)"
-        }.joined(separator: "\n"))
     }
 }
 

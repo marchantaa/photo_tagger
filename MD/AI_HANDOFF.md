@@ -1,3 +1,68 @@
+# Current checkpoint — Phase 02G.5 accepted (2026-12-29)
+
+Phase 02G.5 release readiness was approved with documented deferrals. Source and tests were committed as `ef08b8d` on main and published to `origin/main`. This is checkpoint approval, not final application release or distribution.
+
+- Debug test build and Release build passed. Focused 49/49 and applicable regression 204/204 passed; the documented saved-filter location test and automated UI tests were excluded.
+- Isolated recovery confirmation and read-only reconciliation passed. Release legacy UI-test routing is blocked by source and detection tests.
+- Visual sign-off covered Light/Dark and Increased Contrast. The system setting was restored. VoiceOver remains deferred.
+- One live photo's temporary keyword add and app Undo passed with independent restoration readback. The temporary keyword remains in Photos vocabulary with zero associated photos.
+- Remaining deferrals include narrow drawer pointer/focus checks, exhaustive custom widths, multi-digit overflow, direct AX activation, window restoration, cross-process journal locking and live large-selection/concurrent-change behavior.
+
+Phase 03 Filters engineering preflight is recorded in `../QA/Phase03/PHASE_03_FILTERS_ENGINEERING_PREFLIGHT.md`. Design and album-action policy require approval before implementation. Earlier relay entries below are historical.
+
+## Human Receipt
+
+- Status: `READY_TO_COMMIT` — documentation reconciliation and Phase 03 preflight are ready for review. No staging, commit or push was performed for these documents.
+
+# Latest relay — Phase 02G.2R2 modal safety correction (2026-12-29)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2R2 — READY FOR INDEPENDENT HOST VERIFICATION**. The shared presentation owner prevents overlapping New Keyword/drawer states; a workspace-level barrier consumes outside taps and excludes background controls from hit testing and accessibility. Shared-shell navigation also dismisses and consumes the first interaction. Add and Return use shared selection-aware eligibility.
+- Host Debug/Release builds and the unit-only test target pass: 165 functions / 22 suites / 274 expanded cases, 0 failures/skips. All 12 suspended UI identifiers were excluded. Release Native QA exclusion passes. The Light nominal contrast pairs calculate to 5.78:1 and 8.54:1; actual native rendering and user-configurable Dark accents still need review.
+- NQA-02G2-06 is closed as a synthetic fixture limitation. Report and artifact identity: `../QA/Phase02/Phase02G2R2/PHASE_02G2R2_IMPLEMENTATION_REPORT.md`. No architectural acceptance or 02G.3+ authorization.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — complete targeted isolated native event-routing, focus, accessibility and visual review. No app launch/install, real Photos operation, normal preference mutation, UI test, staging, commit or push occurred.
+
+---
+
+# Latest relay — Phase 02G.2R1 targeted corrections (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2R1 — READY FOR INDEPENDENT HOST VERIFICATION**. NQA-02G2-01 through -05 are corrected in source; -06 is documented as an intentionally library-snapshot-scoped shell count under the static synthetic fixture. Debug/Release and the full enabled unit target pass: 163 functions / 22 suites / 272 expanded cases. Release Native QA route/fixture/recorder/control strings and symbols are excluded.
+- Exact app identity, test inventory, verification logs, root causes, and the focused native regression matrix: `QA/Phase02/Phase02G2R1/PHASE_02G2R1_IMPLEMENTATION_REPORT.md`.
+- Independent native event-routing, focus, Light/Dark presentation, compact button measurement, accessibility, and accepted drawer-safety regression remain required. The app was not launched. No architecture acceptance, commit, push, or 02G.3+ authorization.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — independent host verification and targeted native QA must review the concrete Debug artifact in the Phase02G2R1 report. The historical unintended synthetic write evidence remains intact.
+
+---
+
+# Latest relay — Phase 02G.2 Independent Host Verification (2026-12-28)
+
+- Status: `NEEDS_QA` — **PHASE 02G.2 — READY FOR INDEPENDENT NATIVE QA**. Claude independent Debug/Release builds pass (exit 0, 0 errors); full unit suite passes by xcresult: 158 functions / 22 suites / 267 expanded cases, 0 failed/skipped/not-run; 12 UI identifiers excluded. Release excludes all Debug-only Native QA features. Architectural acceptance NOT declared.
+- Finding F-1 (not corrected): adaptive toolbar tier keys off center-column width, not window width; default panes make a 1280 pt window use the compact popover tier. Needs ChatGPT/Andy interpretation and native tier mapping.
+- Authoritative Debug app: `/Users/andymarchant/Library/Developer/Xcode/DerivedData/PhotoTagger-02G2-ClaudeHV-20261228/Debug/Build/Products/Debug/Photo Tagger.app` (launcher SHA-256 `6a658097…b452`, dylib `91115975…dfee9`, Info.plist `e3bc4294…df21`). Full identity, launch command, matrix additions: `QA/Phase02/Phase02G2HostVerification/Independent_ClaudeHV_20261228/PHASE_02G2_INDEPENDENT_HOST_VERIFICATION_REPORT.md`.
+
+## Human Receipt
+
+- Status: `NEEDS_QA` — assign isolated native QA to the artifact above; decide F-1. No source change, launch, Photos operation, UI test, stage, commit or push. 02G.3+ unauthorized.
+
+---
+
+# Latest relay — Phase 02G.2 implementation and host verification (2026-12-28)
+
+- Status: `BLOCKED_HUMAN` — **PHASE 02G.2 — READY FOR INDEPENDENT HOST VERIFICATION**. Implementation and host build/unit gates pass; independent isolated native visual/accessibility QA remains required. Architectural acceptance is not claimed.
+- Repository: `main`, baseline HEAD `31cdb6b428bfc1bc3b5eb0d8d80f47c4866f81aa`, version/build `4 / 1`; index was empty at start. Existing untracked artifacts and previous handoffs are preserved.
+- Report: `QA/Phase02/PHASE_02G2_IMPLEMENTATION_REPORT_20261228.md`. Final host gates: Debug/Release pass, 158 unit functions / 22 suites / 267 expanded cases pass, 0 failures/skips/not-run; 12 UI identifiers excluded. Release Native QA exclusion pass.
+- Exact isolated Debug app path, hashes, launch command (not run), focused Native QA matrix, source inventory, and logs are in the report and `QA/Phase02/Phase02G2HostVerification/`. No 02G.3+ implementation authorized.
+
+## Human Receipt
+
+- Status: `BLOCKED_HUMAN` — assign independent isolated Native QA and review the compact New Keyword popover. No app was installed/launched; no real Photos operations or automated UI tests occurred. No commit or push.
+
+---
+
 # AI Handoff
 
 ## Latest relay — Phase 02G.1 accepted checkpoint (2026-12-28)

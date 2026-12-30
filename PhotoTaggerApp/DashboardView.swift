@@ -36,19 +36,48 @@ nonisolated struct DashboardSnapshot: Equatable, Sendable {
     var skipped: Int
     var failed: Int
     var failures: [DashboardFailure]
+    var selectedCount: Int
+    var reviewCount: Int
+    var needsVerification: Int
+    var auditIDs: [String]
+
+    enum NextAction: Equatable {
+        case review, analyze, complete, empty
+    }
+
+    var nextAction: NextAction {
+        if pendingReview > 0 || failed > 0 { return .review }
+        if notProcessed > 0 { return .analyze }
+        return inScope > 0 ? .complete : .empty
+    }
+
+    static func topKeywords(_ counts: [String: Int], limit: Int = 6) -> [(keyword: String, count: Int)] {
+        Array(counts.filter { $0.value > 0 }.map { (keyword: $0.key, count: $0.value) }
+            .sorted {
+                if $0.count != $1.count { return $0.count > $1.count }
+                return $0.keyword.localizedCaseInsensitiveCompare($1.keyword) == .orderedAscending
+            }.prefix(max(0, limit)))
+    }
 
     static func make(selectedIDs: [String], reviewItems: [ReviewItem]) -> DashboardSnapshot {
-        let reviewedSet = Set(reviewItems.map(\.assetID))
-        let notProcessed = selectedIDs.filter { !reviewedSet.contains($0) }.count
+        var seen = Set<String>()
+        let uniqueSelected = selectedIDs.filter { seen.insert($0).inserted }
+        seen.removeAll()
+        let uniqueReview = reviewItems.filter { seen.insert($0.assetID).inserted }
+        let reviewedSet = Set(uniqueReview.map(\.assetID))
+        let notProcessed = uniqueSelected.filter { !reviewedSet.contains($0) }.count
+        let auditIDs = uniqueReview.map(\.assetID) + uniqueSelected.filter { !reviewedSet.contains($0) }
 
         var pending = 0
         var applied = 0
         var skipped = 0
         var failures: [DashboardFailure] = []
+        var needsVerification = 0
 
-        for item in reviewItems {
+        for item in uniqueReview {
             switch item.outcome {
-            case .pending, .uncertain: pending += 1
+            case .pending: pending += 1
+            case .uncertain: pending += 1; needsVerification += 1
             case .applied: applied += 1
             case .skipped: skipped += 1
             case .failed(let message):
@@ -60,7 +89,7 @@ nonisolated struct DashboardSnapshot: Equatable, Sendable {
             }
         }
 
-        let inScope = reviewItems.count + notProcessed
+        let inScope = uniqueReview.count + notProcessed
         return DashboardSnapshot(
             inScope: inScope,
             notProcessed: notProcessed,
@@ -68,7 +97,11 @@ nonisolated struct DashboardSnapshot: Equatable, Sendable {
             applied: applied,
             skipped: skipped,
             failed: failures.count,
-            failures: failures
+            failures: failures,
+            selectedCount: uniqueSelected.count,
+            reviewCount: uniqueReview.count,
+            needsVerification: needsVerification,
+            auditIDs: auditIDs
         )
     }
 }
@@ -78,6 +111,7 @@ struct DashboardView: View {
     let store: ReviewBatchStore
     var onOpenIntelligence: (() -> Void)? = nil
     var onOpenReview: (() -> Void)? = nil
+    @State private var confirmingClear = false
 
     private var snapshot: DashboardSnapshot {
         DashboardSnapshot.make(
@@ -91,9 +125,15 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(snap)
+                libraryContext
                 Divider()
+                Text("Work set metrics").font(FrameWorkTypography.sectionTitle)
                 metricsGrid(snap)
-                actionRow(snap)
+                nextAction(snap)
+                if !snap.auditIDs.isEmpty { auditStrip(snap) }
+                if let library = model.library {
+                    keywordCounts(library.counts)
+                }
                 if !snap.failures.isEmpty {
                     failureSection(snap.failures)
                 }
@@ -101,6 +141,12 @@ struct DashboardView: View {
             .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .confirmationDialog("Clear the active review batch?", isPresented: $confirmingClear) {
+            Button("Clear Batch", role: .destructive) { store.clear() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the current review decisions. Changes already applied to Photos remain in place.")
+        }
     }
 
     private func header(_ snap: DashboardSnapshot) -> some View {
@@ -108,7 +154,7 @@ struct DashboardView: View {
             Text("Dashboard").font(.title2.bold())
             Text(snap.inScope == 0
                  ? "Select photos in Photos and analyze them in Intelligence to start a batch."
-                 : "Live totals across your current Photos selection and active review batch.")
+                 : "Counts cover the current Photos selection and active review batch, counting each photo once.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -145,16 +191,55 @@ struct DashboardView: View {
         .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func actionRow(_ snap: DashboardSnapshot) -> some View {
-        HStack(spacing: 8) {
-            if let onOpenIntelligence {
-                Button { onOpenIntelligence() } label: {
-                    Label("Open Intelligence", systemImage: "sparkles")
-                }
+    private var libraryContext: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label("Library context", systemImage: "photo.stack")
+                .font(FrameWorkTypography.sectionTitle)
+            Text(URL(fileURLWithPath: model.libraryPath).lastPathComponent)
+                .font(.callout.weight(.medium))
+                .textSelection(.enabled)
+            if let error = model.libraryReadError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let library = model.library {
+                Text("\(library.counts.count.formatted()) observed keywords")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(model.hasAttemptedLibraryRead ? "Library counts unavailable" : "Loading library counts…")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            if let onOpenReview, !store.items.isEmpty {
-                Button { onOpenReview() } label: {
-                    Label("Open Review", systemImage: "checklist")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+    }
+
+    private func nextAction(_ snap: DashboardSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Next action").font(FrameWorkTypography.sectionTitle)
+            switch snap.nextAction {
+            case .review:
+                Text(snap.needsVerification > 0
+                     ? "\(snap.needsVerification) photos need verification in Review."
+                     : "Review pending decisions and any failed changes.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let onOpenReview {
+                    Button(action: onOpenReview) { Label("Open Review", systemImage: "checklist") }
+                }
+            case .analyze:
+                Text("\(snap.notProcessed) selected photos have no review item yet.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let onOpenIntelligence {
+                    Button(action: onOpenIntelligence) { Label("Open Intelligence", systemImage: "sparkles") }
+                }
+            case .complete:
+                Text("No pending review or unprocessed photos in this work set.")
+                    .font(.callout).foregroundStyle(.secondary)
+            case .empty:
+                Text("Select photos in Photos to start a work set.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let onOpenIntelligence {
+                    Button(action: onOpenIntelligence) { Label("Open Intelligence", systemImage: "sparkles") }
                 }
             }
             if snap.failed > 0 {
@@ -162,16 +247,72 @@ struct DashboardView: View {
                     store.retryFailed()
                     onOpenReview?()
                 } label: {
-                    Label("Retry Failed (\(snap.failed))", systemImage: "arrow.clockwise")
+                    Label("Review failed items (\(snap.failed))", systemImage: "arrow.clockwise")
                 }
                 .accessibilityIdentifier("dashboardRetryFailedButton")
             }
-            Spacer()
             if !store.items.isEmpty {
-                Button("Clear Batch") {
-                    store.clear()
+                Button("Clear Batch", role: .destructive) { confirmingClear = true }
+                    .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: FrameWorkRadius.panel))
+    }
+
+    private func auditStrip(_ snap: DashboardSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Work set photos").font(FrameWorkTypography.sectionTitle)
+            Text("\(snap.selectedCount) selected in Photos · \(snap.reviewCount) in Review")
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(Array(snap.auditIDs.prefix(12).enumerated()), id: \.element) { index, id in
+                        VStack(spacing: 4) {
+                            Group {
+                                if let image = model.selectionThumbnails.first(where: { $0.id == id })?.image
+                                    ?? model.thumbnail(for: id) {
+                                    Image(nsImage: image).resizable().scaledToFill()
+                                } else {
+                                    Image(systemName: "photo").foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(width: 76, height: 54)
+                            .clipped()
+                            .background(.quaternary.opacity(0.3))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            Text("Photo \(index + 1)").font(.caption2)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if snap.auditIDs.count > 12 {
+                        Text("+\(snap.auditIDs.count - 12) more").font(.caption)
+                    }
                 }
-                .controlSize(.small)
+            }
+        }
+    }
+
+    private func keywordCounts(_ counts: [String: Int]) -> some View {
+        let top = DashboardSnapshot.topKeywords(counts)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Top library keywords").font(FrameWorkTypography.sectionTitle)
+            if top.isEmpty {
+                Text("No observed keyword counts.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(model.libraryReadError == nil
+                     ? "Photo counts from the latest library read."
+                     : "Showing counts from the last successful library read.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(top, id: \.keyword) { entry in
+                    HStack {
+                        Text(entry.keyword)
+                        Spacer()
+                        Text(entry.count.formatted()).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                }
             }
         }
     }

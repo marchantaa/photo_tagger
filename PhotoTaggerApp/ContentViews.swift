@@ -35,9 +35,20 @@ struct ContentView: View {
     @State private var filterDraft = FilterDraft()
     @State private var filterPreview: FilterPreviewResult?
     @State private var reviewStore = ReviewBatchStore()
-    @State private var personalization = AppIsolationMode.isEnabled
-        ? PersonalizationStore(fileURL: nil)
-        : PersonalizationStore.makeDefault()
+    @State private var personalization: PersonalizationStore = {
+        #if DEBUG
+        if AppExecutionMode.current == .nativeQA &&
+            ProcessInfo.processInfo.arguments.contains("-settingsEvidenceFixture") {
+            let store = PersonalizationStore(fileURL: nil)
+            store.recordDecision(rawLabel: "football", keyword: "Sports - Football", accepted: true)
+            store.recordDecision(rawLabel: "football", keyword: "Sports - Football", accepted: true)
+            store.recordDecision(rawLabel: "portrait", keyword: "People - Portrait", accepted: false)
+            store.setAlias(rawLabel: "stadium banner", keyword: "Sports - Football")
+            return store
+        }
+        #endif
+        return AppIsolationMode.isEnabled ? PersonalizationStore(fileURL: nil) : PersonalizationStore.makeDefault()
+    }()
     @State private var hostedStorage = AppExecutionMode.current == .hostedXCTest ? HostedViewStorage() : nil
     @State private var savedFilters: SavedFilterLibrary
 
@@ -113,6 +124,7 @@ struct ContentView: View {
             }
             .onAppear {
                 if AppExecutionMode.current == .uiTest { Self.surfacePanelForUITests() }
+                seedReviewApplyUndoUITestFixtureIfNeeded()
             }
             .task { await model.pollLoop() }
             .task {
@@ -134,6 +146,20 @@ struct ContentView: View {
     /// ordered front without activating the app, which XCTest may not report as a window. Make the
     /// app a regular, active app and put the panel at a normal level as the key window so XCTest
     /// can find and drive it. Production launches never call this.
+    private func seedReviewApplyUndoUITestFixtureIfNeeded() {
+        guard UITestLaunch.current.scenario == .reviewApplyUndo, reviewStore.items.isEmpty,
+              let item = model.items.first else { return }
+        let keyword = "Temporary Review Probe 20261230"
+        let provenance = SignalProvenance(providerID: "ui-test", providerName: "Synthetic Review Fixture",
+                                          rawLabel: keyword, confidence: 0.82)
+        let proposal = PhotoAnalysisProposal(
+            assetID: item.id, providerID: "ui-test", analyzedAt: Date(timeIntervalSince1970: 1_766_995_200),
+            keywordProposals: [KeywordProposal(keyword: keyword, confidence: 0.82, level: .high, provenance: [provenance])],
+            unmappedDetections: [], titleProposal: nil, captionProposal: nil
+        )
+        reviewStore.loadProposals([proposal], currentItems: model.items)
+    }
+
     private static func surfacePanelForUITests() {
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(.regular)

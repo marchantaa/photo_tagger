@@ -323,13 +323,15 @@ struct TagWorkspaceView: View {
     private var selectionInspector: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("SELECTION").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(SelectionScopePresentation(state: model.selectionReadState, count: model.items.count).title)
+            Text(model.selectionReadState != .valid && !model.items.isEmpty
+                 ? "Last confirmed · \(model.items.count) selected"
+                 : SelectionScopePresentation(state: model.selectionReadState, count: model.items.count).title)
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             inspectorPreview
             Divider()
-            if model.selectionReadState != .valid {
+            if model.selectionReadState != .valid && model.items.isEmpty {
                 Text("Selection is not confirmed.")
                     .font(.callout).foregroundStyle(.secondary)
             } else if model.items.isEmpty {
@@ -346,11 +348,12 @@ struct TagWorkspaceView: View {
                                 Text("\(tag.count)/\(model.items.count)")
                                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 Button {
-                                    Task { await model.toggle(tag.name, forceRemove: true) }
+                                    Task { await model.toggle(tag.name, forceRemove: true, returnToPhotos: true) }
                                 } label: {
                                     Image(systemName: "minus.circle")
                                 }
                                 .buttonStyle(.borderless)
+                                .disabled(model.selectionReadState != .valid)
                                 .help("Remove \(tag.name) from selected photos")
                                 .accessibilityLabel("Remove \(tag.name) from selected photos")
                             }
@@ -368,11 +371,14 @@ struct TagWorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor))
         .accessibilityIdentifier("tagSelectionInspector")
+        .onChange(of: model.selectionThumbnails.first?.id) { _, _ in
+            DispatchQueue.main.async { model.previewSubmitted() }
+        }
     }
 
     private var inspectorPreview: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if model.selectionReadState == .valid && !model.items.isEmpty {
+            if !model.items.isEmpty {
                 let thumbnails = model.selectionThumbnails.filter { thumbnail in
                     model.items.contains { $0.id == thumbnail.id }
                 }

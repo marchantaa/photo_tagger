@@ -247,6 +247,10 @@ final class ReviewBatchStore {
         }
     }
 
+    func matchesPendingChanges(_ changes: [ReviewKeywordChange]) -> Bool {
+        !changes.isEmpty && buildPendingApplyChanges() == changes
+    }
+
     func buildPendingApplyChanges() -> [ReviewKeywordChange] {
         items.compactMap { item in
             guard item.hasPendingChange else { return nil }

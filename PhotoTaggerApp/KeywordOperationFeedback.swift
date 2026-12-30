@@ -39,6 +39,74 @@ nonisolated struct KeywordOperationFeedback: Identifiable, Sendable {
     }
 }
 
+/// Keeps the Tag selection header stable as operation feedback appears and disappears.
+struct TagOperationStatus: View {
+    @ObservedObject var model: TaggerModel
+    var compact = false
+    @State private var showingDetails = false
+
+    private var message: String {
+        if model.hasKeywordRecovery { return "Keyword changes need verification" }
+        if let feedback = model.keywordFeedback { return feedback.summary }
+        return model.status
+    }
+
+    private var symbol: String {
+        if model.hasKeywordRecovery || model.keywordFeedback?.needsAttention == true {
+            return "exclamationmark.triangle"
+        }
+        return model.keywordFeedback == nil ? "info.circle" : "checkmark.circle"
+    }
+
+    private var color: Color {
+        if model.hasKeywordRecovery || model.keywordFeedback?.needsAttention == true { return .orange }
+        return model.keywordFeedback == nil ? .secondary : .green
+    }
+
+    var body: some View {
+        // Reserve the same space even when there is no message.
+        Group {
+            if !message.isEmpty {
+                Button { showingDetails = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: symbol).foregroundStyle(color)
+                        if !compact {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(message)
+                .accessibilityLabel(message)
+                .accessibilityHint("Show operation details")
+                .popover(isPresented: $showingDetails, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if model.keywordFeedback == nil || model.status != model.keywordFeedbackStatus {
+                            if !model.status.isEmpty {
+                                Text(model.status).font(.callout).textSelection(.enabled)
+                            }
+                        }
+                        KeywordFeedbackView(model: model)
+                        Button("Close") { showingDetails = false }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .padding(12)
+                    .frame(width: 320, alignment: .leading)
+                }
+            } else {
+                Color.clear.accessibilityHidden(true)
+            }
+        }
+        .frame(width: compact ? 24 : 210, height: 24)
+    }
+}
+
 struct KeywordFeedbackView: View {
     @ObservedObject var model: TaggerModel
 

@@ -1,3 +1,4 @@
+import CoreFoundation
 import Testing
 @testable import Photo_Tagger
 
@@ -63,5 +64,26 @@ struct FiltersLayoutTierTests {
         #expect(FiltersLayoutTier.forWidth(640) == .twoPane)
         #expect(FiltersLayoutTier.forWidth(899) == .twoPane)
         #expect(FiltersLayoutTier.forWidth(900) == .threePane)
+    }
+}
+
+@Suite("Filters thumbnail sizes")
+struct FilterThumbnailSizeTests {
+    @Test func sizesIncreaseFromTheOriginalDefault() {
+        #expect(FilterThumbnailSize.small.tileSize == 72)
+        #expect(FilterThumbnailSize.medium.tileSize > FilterThumbnailSize.small.tileSize)
+        #expect(FilterThumbnailSize.large.tileSize > FilterThumbnailSize.medium.tileSize)
+    }
+
+    @Test func savedValuesRoundTripAndUnknownValuesUseDefault() {
+        for size in FilterThumbnailSize.allCases {
+            #expect(FilterThumbnailSize.resolve(size.rawValue) == size)
+        }
+        #expect(FilterThumbnailSize.resolve("unknown") == .small)
+    }
+
+    @Test func preferenceIsSeparateFromTagLayout() {
+        #expect(FilterThumbnailSize.preferenceKey.hasPrefix("filters."))
+        #expect(FilterThumbnailSize.preferenceKey != TagWorkspacePreferences.previewHeightKey)
     }
 }

@@ -21,6 +21,38 @@ final class Photo_TaggerUITests: XCTestCase {
         XCTAssertFalse(element("savedFilterMissingKeywordWarning").exists)
     }
 
+    func testReviewApplyAndUndoRestoreSyntheticMetadata() async throws {
+        try await launch(scenario: "reviewApplyUndo")
+        let review = app.buttons["workspaceNavigation.Review"]
+        try await require(review)
+        review.click()
+
+        let apply = element("reviewApplyButton")
+        let ready = await waitUntil { apply.exists && apply.isEnabled }
+        XCTAssertTrue(ready, "Synthetic Review proposal never became eligible.\n\(app.debugDescription)")
+        XCTAssertTrue(text(of: apply).contains("Apply 1"), text(of: apply))
+        apply.click()
+
+        let confirm = element("reviewConfirmApplyButton")
+        try await require(confirm)
+        confirm.click()
+
+        let undo = element("keywordUndoControl")
+        let applied = await waitUntil {
+            undo.isEnabled && app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Applied")).firstMatch.exists
+        }
+        XCTAssertTrue(applied, "Review Apply did not produce an applied outcome and Undo.\n\(app.debugDescription)")
+        undo.click()
+
+        let tag = app.buttons["workspaceNavigation.Tag"]
+        tag.click()
+        let original = app.buttons.matching(NSPredicate(format: "label == %@", "Existing Review Probe Keyword")).firstMatch
+        let originalRestored = await waitUntil { original.exists }
+        XCTAssertTrue(originalRestored, "Undo did not restore the synthetic original keyword.\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["Temporary Review Probe 20261230"].exists, app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Temporary Review Probe 20261230"].exists, app.debugDescription)
+    }
+
     func testBadLibraryPathShowsUnreadableLibraryState() async throws {
         try await launch(scenario: "badLibraryPath")
         try await openFilters()
@@ -229,6 +261,8 @@ final class Photo_TaggerUITests: XCTestCase {
     override func tearDown() async throws {
         if let interruptionMonitor { removeUIInterruptionMonitor(interruptionMonitor) }
         interruptionMonitor = nil
+        app?.terminate()
+        app = nil
         try await super.tearDown()
     }
 

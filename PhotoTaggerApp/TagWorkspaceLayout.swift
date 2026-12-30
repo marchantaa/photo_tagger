@@ -106,7 +106,7 @@ struct NewKeywordIntent: Equatable {
     }
 }
 
-enum TagWorkspaceFocus: Hashable {
+nonisolated enum TagWorkspaceFocus: Hashable {
     case categoryAccess
     case inspectorAccess
     case drawerClose
@@ -131,13 +131,13 @@ enum DrawerFocusPolicy {
     }
 }
 
-enum KeywordDensity: Int, CaseIterable {
+nonisolated enum KeywordDensity: Int, CaseIterable {
     case compact = 0
     case medium = 1
     case spacious = 2
 }
 
-struct TagWorkspacePreferences: Equatable {
+nonisolated struct TagWorkspacePreferences: Equatable {
     static let railWidthKey = "tagWorkspace.railWidth"
     static let railVisibleKey = "tagWorkspace.railVisible"
     static let inspectorWidthKey = "tagWorkspace.inspectorWidth"
@@ -191,7 +191,7 @@ struct TagWorkspacePreferences: Equatable {
     }
 }
 
-enum DrawerTapDisposition: Equatable {
+nonisolated enum DrawerTapDisposition: Equatable {
     case keywordActivation
     case dismissDrawer
 }
