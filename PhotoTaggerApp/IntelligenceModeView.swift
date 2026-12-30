@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // MARK: - Intelligence mode (read-only preview) -----------------------------------
 //
@@ -74,6 +75,17 @@ struct IntelligenceModeView: View {
             }
 
             Spacer()
+
+            if !proposals.isEmpty {
+                Button {
+                    copyAnalysisLog()
+                } label: {
+                    Label("Copy Analysis Log", systemImage: "doc.on.clipboard")
+                }
+                .disabled(isAnalyzing)
+                .accessibilityIdentifier("intelligenceCopyLogButton")
+                .help("Copy raw detections, matched proposals, and unmapped signals as JSON for offline evaluation.")
+            }
 
             if let onSendToReview, !proposals.isEmpty {
                 Button {
@@ -233,6 +245,27 @@ struct IntelligenceModeView: View {
     }
 
     // MARK: Actions
+
+    @MainActor
+    private func copyAnalysisLog() {
+        struct EvalPayload: Encodable {
+            let exportedAt: Date
+            let vocabularyCount: Int
+            let proposals: [PhotoAnalysisProposal]
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let payload = EvalPayload(
+            exportedAt: Date(),
+            vocabularyCount: model.allKeywords.count,
+            proposals: proposals
+        )
+        guard let data = try? encoder.encode(payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(json, forType: .string)
+    }
 
     @MainActor
     private func teachAlias(rawLabel: String, keyword: String) {

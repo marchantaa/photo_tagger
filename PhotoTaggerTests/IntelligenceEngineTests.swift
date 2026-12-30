@@ -171,4 +171,80 @@ struct IntelligenceEngineTests {
         #expect(output.proposals[0].provenance[0].note?.contains("custom alias") == true)
         #expect(output.unmapped.map(\.label) == ["old alias"])
     }
+
+    @Test func matcherNormalizesApostrophesAndDisambiguatesHierarchicalSegments() {
+        let matcher = VocabularyMatcher()
+        let vocabulary = [
+            "Sports - Basketball - Women's",
+            "Sports - Basketball - Men's",
+            "Sports - Volleyball - Women's",
+        ]
+        let output = matcher.match(
+            detections: [
+                RawDetection(label: "basketball", confidence: 0.90),
+                RawDetection(label: "womens", confidence: 0.72),
+            ],
+            vocabulary: vocabulary,
+            providerID: "test",
+            providerName: "Test"
+        )
+
+        #expect(output.proposals.map(\.keyword) == ["Sports - Basketball - Women's"])
+        #expect(output.proposals[0].confidence == 0.90)
+        #expect(output.proposals[0].provenance.count == 2)
+        #expect(output.proposals[0].provenance[0].note?.contains("2 segments") == true)
+        #expect(output.unmapped.isEmpty)
+    }
+
+    @Test func matcherMatchesUniqueIntermediateSegment() {
+        let matcher = VocabularyMatcher()
+        let vocabulary = ["Sports - Basketball - Varsity", "BYU"]
+        let output = matcher.match(
+            detections: [RawDetection(label: "basketball", confidence: 0.88)],
+            vocabulary: vocabulary,
+            providerID: "test",
+            providerName: "Test"
+        )
+
+        #expect(output.proposals.map(\.keyword) == ["Sports - Basketball - Varsity"])
+        #expect(output.proposals[0].provenance[0].note?.contains("Matched segment") == true)
+        #expect(output.unmapped.isEmpty)
+    }
+
+    @Test func visionOCRDetectionsIncludeBigramsAndTrigrams() {
+        let detections = VisionOCRProvider.detections(from: [
+            (text: "BYU Women's Basketball Game", confidence: 0.91),
+        ])
+        #expect(detections.contains { $0.label == "BYU Women's" })
+        #expect(detections.contains { $0.label == "Women's Basketball" })
+        #expect(detections.contains { $0.label == "BYU Women's Basketball" })
+    }
+
+    @Test func visionOCRDetectionsFilterDigitAndStopwordNoise() {
+        let detections = VisionOCRProvider.detections(from: [
+            (text: "12/22/2026 19:11:25", confidence: 0.99),
+            (text: "And His name shall be called", confidence: 0.99),
+        ])
+        let labels = Set(detections.map(\.label))
+
+        // Full lines preserved verbatim
+        #expect(labels.contains("12/22/2026 19:11:25"))
+        #expect(labels.contains("And His name shall be called"))
+
+        // Meaningful single tokens kept
+        #expect(labels.contains("name"))
+        #expect(labels.contains("called"))
+
+        // Digit-only and stopword-only tokens/n-grams dropped
+        #expect(!labels.contains("12"))
+        #expect(!labels.contains("2026"))
+        #expect(!labels.contains("12 22 2026"))
+        #expect(!labels.contains("19 11"))
+        #expect(!labels.contains("And"))
+        #expect(!labels.contains("His"))
+        #expect(!labels.contains("shall"))
+        #expect(!labels.contains("be"))
+        #expect(!labels.contains("And His"))
+        #expect(!labels.contains("shall be"))
+    }
 }
