@@ -135,10 +135,20 @@ struct KeywordPanelView: View {
         }
     }
 
+    private var shouldShowSelectionScope: Bool {
+        !collapsedPanes.isEmpty
+            || model.selectionReadState != .valid
+            || !model.status.isEmpty
+            || model.hasKeywordRecovery
+            || model.keywordFeedback != nil
+    }
+
     private var topBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             actionToolbar
-            selectionScope
+            if shouldShowSelectionScope {
+                selectionScope
+            }
             if collapsedPanes.contains(.categoryRail) && !toolbarMode.usesNewKeywordPopover && !newKeyword.isEmpty {
                 inlineKeywordActions
             }
@@ -403,42 +413,6 @@ struct KeywordPanelView: View {
         .accessibilityLabel("Library and Tag workspace settings")
         .help("Choose or reload the Photos library and change Tag workspace settings")
         .frame(minWidth: compact ? 32 : 110)
-    }
-
-    private var currentTagsBar: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text("On selection:")
-                .font(.callout.bold())
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-            if model.selectionReadState != .valid && model.items.isEmpty {
-                Text("Selection not confirmed")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-            } else if model.items.isEmpty {
-                Text("—")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-            } else if model.currentTags.isEmpty {
-                Text("No keywords yet")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-            } else {
-                FlowLayout(spacing: 6) {
-                    ForEach(model.currentTags) { t in
-                        TagChip(name: t.name, count: t.count, total: model.items.count,
-                                canRemove: model.selectionReadState == .valid) {
-                            Task { await model.toggle(t.name, forceRemove: true, returnToPhotos: true) }
-                        }
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-            TagOperationStatus(model: model, compact: toolbarWidth < 540)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
     }
 
 }

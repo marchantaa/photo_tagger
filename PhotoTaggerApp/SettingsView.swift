@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var confirmingReset = false
     @State private var removal: Removal?
     @State private var showingRemoval = false
+    @State private var aliasesExpanded = false
 
     private enum Removal {
         case signal(String)
@@ -115,6 +116,7 @@ struct SettingsView: View {
                     let isSelected = section == item
                     Button {
                         section = item
+                        if item == .aliases { aliasesExpanded = true }
                         withAnimation(.easeInOut(duration: 0.2)) {
                             scrollProxy.scrollTo(item, anchor: .top)
                         }
@@ -212,7 +214,7 @@ struct SettingsView: View {
                 dangerZoneCard
                     .id(SettingsSection.storage)
             }
-            .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: 1080, alignment: .leading)
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -313,6 +315,31 @@ struct SettingsView: View {
                         .foregroundStyle(palette.textPrimary)
                     FrameWorkCountBadge(count: personalization.aliases.count, isEmphasized: false)
                     Spacer()
+                    if !personalization.aliases.isEmpty {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                aliasesExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(aliasesExpanded ? "Hide" : "Show \(personalization.aliases.count)")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Image(systemName: aliasesExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.accentText)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(palette.border, lineWidth: 1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(aliasesExpanded ? "Collapse custom keyword aliases" : "Expand custom keyword aliases")
+                        .accessibilityIdentifier("settingsAliasesDisclosureButton")
+                    }
                 }
 
                 if personalization.aliases.isEmpty {
@@ -326,6 +353,10 @@ struct SettingsView: View {
                             RoundedRectangle(cornerRadius: FrameWorkRadius.control)
                                 .strokeBorder(palette.border.opacity(0.7), lineWidth: 1)
                         }
+                } else if !aliasesExpanded {
+                    Text("Raw Vision/OCR labels mapped to your existing Photos keywords. Expand to view or remove aliases.")
+                        .font(FrameWorkTypography.secondary)
+                        .foregroundStyle(palette.textSecondary)
                 } else {
                     VStack(spacing: 8) {
                         ForEach(personalization.sortedAliases, id: \.rawLabel) { entry in
