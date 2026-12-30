@@ -456,7 +456,7 @@ final class TaggerModel: ObservableObject {
             inputRefreshTask = nil
         }
         Task { await refreshLibrary() }
-        var lastFullRead = ProcessInfo.processInfo.systemUptime - pollSeconds
+        var lastFullRead = ProcessInfo.processInfo.systemUptime - idleFullReadSeconds
         var lastLibraryRefresh = ProcessInfo.processInfo.systemUptime
         var cadence = SelectionPollCadence()
         var lastObservedGeneration = inputGeneration
@@ -478,7 +478,7 @@ final class TaggerModel: ObservableObject {
                         lastFullRead = ProcessInfo.processInfo.systemUptime
                     }
                 }
-            } else if now - lastFullRead >= pollSeconds || !probeLiveSelection {
+            } else if now - lastFullRead >= idleFullReadSeconds || !probeLiveSelection {
                 await pollSelectionOnce()
                 lastFullRead = ProcessInfo.processInfo.systemUptime
             } else {
@@ -779,8 +779,12 @@ final class TaggerModel: ObservableObject {
         selectionReadSerial += 1
         let serial = selectionReadSerial
         let generation = inputGeneration
+        let cachedFilenames: Set<String> = background && selectionReadState == .valid
+            ? Set(items.compactMap { $0.filename != nil ? $0.id : nil })
+            : []
+        let script = PhotosAutomation.makeReadSelectionScript(skipFilenamesForIDs: cachedFilenames)
         let readStarted = Date()
-        let (out, err) = await PhotosAutomation.runOSA(PhotosAutomation.readSelectionScript, timeout: 10)
+        let (out, err) = await PhotosAutomation.runOSA(script, timeout: 10)
         let elapsed = Date().timeIntervalSince(readStarted)
         Self.previewLog.notice("selection read generation=\(generation, privacy: .public) ms=\(elapsed * 1000, privacy: .public)")
         // An input that arrived during the read supersedes its result.
@@ -819,7 +823,13 @@ final class TaggerModel: ObservableObject {
             return
         }
         selectionStabilizer.reset()
-        var ordered = reconcileSelectionSnapshot(snapshot.items)
+        let hydrated = snapshot.items.map { item -> SelectedItem in
+            guard item.filename == nil else { return item }
+            let cached = previewMetadataCache[item.id]?.filename ?? items.first(where: { $0.id == item.id })?.filename
+            guard let cached else { return item }
+            return SelectedItem(id: item.id, keywords: item.keywords, filename: cached)
+        }
+        var ordered = reconcileSelectionSnapshot(hydrated)
         // Photos may reorder the same selection. Keep the preview order stable.
         if Set(ordered.map(\.id)) == Set(items.map(\.id)) {
             let byID = Dictionary(uniqueKeysWithValues: ordered.map { ($0.id, $0) })

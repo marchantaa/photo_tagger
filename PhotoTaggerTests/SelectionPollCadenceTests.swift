@@ -21,4 +21,16 @@ struct SelectionPollCadenceTests {
         #expect(cadence.delay(live: false, activity: false, retrySoon: false, fallback: 2) == 2)
         #expect(cadence.delay(live: false, activity: false, retrySoon: true, fallback: 2) == 0.15)
     }
+
+    @Test func readSelectionScriptSkipsCachedFilenamesAndKeepsFallback() {
+        let script = PhotosAutomation.makeReadSelectionScript(skipFilenamesForIDs: ["ID-B", "ID-A"])
+        #expect(script.contains("set skipNames to {\"ID-A\", \"ID-B\"}"))
+        #expect(script.contains("if skipNames does not contain theId then"))
+        #expect(script.contains("set kws to keywords of itemRef"))
+        #expect(script.contains("set kws to keywords of media item id theId"))
+    }
+
+    @Test func idleFullReadIntervalIsSlowerThanIdentityPoll() {
+        #expect(idleFullReadSeconds > pollSeconds)
+    }
 }

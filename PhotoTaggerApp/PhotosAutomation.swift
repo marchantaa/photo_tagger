@@ -106,46 +106,70 @@ enum PhotosAutomation {
         return ids
     }
 
-    /// Returns each selected item as: id <US> kw <US> kw ... <RS>
-    /// Handles the album-selection bug by re-pointing items at their library ID.
-    static let readSelectionScript = #"""
-    on idOf(mi)
-        try
-            tell application "Photos" to return id of mi
-        end try
-        try
-            set s to mi as text
-        on error errMsg
-            set s to errMsg
-        end try
-        set o to offset of "id \"" in s
-        if o is 0 then return ""
-        set r to text (o + 4) thru -1 of s
-        return text 1 thru ((offset of "\"" in r) - 1) of r
-    end idOf
+    /// Returns each selected item as: id <GS> filename <US> kw <US> kw ... <RS>
+    /// Reads directly from the selection item reference and falls back to media item id
+    /// only when Photos triggers the album-selection error.
+    static let readSelectionScript = makeReadSelectionScript()
 
-    set RS to character id 30
-    set US to character id 31
-    if application "Photos" is not running then return "PHOTOS_NOT_RUNNING"
-    tell application "Photos" to set sel to selection
-    set out to ""
-    repeat with mi in sel
-        set theId to my idOf(contents of mi)
-        if theId is not "" then
-            tell application "Photos" to set kws to keywords of media item id theId
-            if kws is missing value then set kws to {}
-            set sourceName to ""
+    static func makeReadSelectionScript(skipFilenamesForIDs: Set<String> = []) -> String {
+        let skipLiteral = "{" + skipFilenamesForIDs.sorted().map(asQuote).joined(separator: ", ") + "}"
+        return #"""
+        on idOf(mi)
             try
-                tell application "Photos" to set sourceName to filename of media item id theId
-                if sourceName is missing value then set sourceName to ""
+                tell application "Photos" to return id of mi
             end try
-            set out to out & theId & (character id 29) & (sourceName as text)
-            repeat with k in kws
-                set out to out & US & (k as text)
+            try
+                set s to mi as text
+            on error errMsg
+                set s to errMsg
+            end try
+            set o to offset of "id \"" in s
+            if o is 0 then return ""
+            set r to text (o + 4) thru -1 of s
+            return text 1 thru ((offset of "\"" in r) - 1) of r
+        end idOf
+
+        set RS to character id 30
+        set US to character id 31
+        set skipNames to \#(skipLiteral)
+        if application "Photos" is not running then return "PHOTOS_NOT_RUNNING"
+        tell application "Photos"
+            set sel to selection
+            set out to ""
+            repeat with mi in sel
+                set itemRef to contents of mi
+                set theId to ""
+                set kws to missing value
+                set sourceName to ""
+                try
+                    set theId to id of itemRef
+                    set kws to keywords of itemRef
+                    if skipNames does not contain theId then
+                        set sourceName to filename of itemRef
+                    end if
+                on error
+                    set theId to my idOf(itemRef)
+                    if theId is not "" then
+                        set kws to keywords of media item id theId
+                        if skipNames does not contain theId then
+                            try
+                                set sourceName to filename of media item id theId
+                            end try
+                        end if
+                    end if
+                end try
+                if theId is not "" then
+                    if kws is missing value then set kws to {}
+                    if sourceName is missing value then set sourceName to ""
+                    set out to out & theId & (character id 29) & (sourceName as text)
+                    repeat with k in kws
+                        set out to out & US & (k as text)
+                    end repeat
+                    set out to out & RS
+                end if
             end repeat
-            set out to out & RS
-        end if
-    end repeat
-    return ((count of sel) as text) & RS & out
-    """#
+            return ((count of sel) as text) & RS & out
+        end tell
+        """#
+    }
 }

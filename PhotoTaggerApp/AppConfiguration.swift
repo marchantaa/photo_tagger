@@ -13,6 +13,8 @@ let keepUmbrellas: Set<String> = ["Pro Pics"]
 let pinnedSections = ["Sports", "Other"]
 /// Seconds between checks of Photos' selection.
 let pollSeconds: Double = 1.0
+/// Seconds between full metadata reads while the selected Photos IDs remain unchanged.
+let idleFullReadSeconds: Double = 4.0
 /// How many tags the Recent row remembers.
 let recentLimit = 10
 
